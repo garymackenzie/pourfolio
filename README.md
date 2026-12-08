@@ -85,6 +85,9 @@ plain HTTP on your home network. If you expose Pourfolio beyond it, put it behin
 | `POURFOLIO_MODEL` | Claude model to use, default `claude-opus-5-5` |
 | `POURFOLIO_DATA` | Data folder, default `./data` (`/data` in Docker) |
 | `PORT` | Default `8080` |
+| `POURFOLIO_BACKUP_DIR` | Where automatic backups are kept, default `backups` inside the data folder |
+| `POURFOLIO_BACKUP_HOURS` | Hours between automatic backups, default `24` |
+| `POURFOLIO_BACKUP_KEEP` | How many automatic backups to keep, default `14` |
 
 Set your country, currency and favourite shops in the app's Settings so prices and retailers are local.
 
@@ -93,6 +96,23 @@ Profiles have no passwords: they say who did what, they do not restrict access. 
 
 Each scan is one small vision request. Each research run is one request with up to eight web
 searches, and is the main cost; it runs once when a bottle is added and again only if you ask.
+
+## Backups
+
+A backup is one zip file with the whole cellar: the database (bottles, ratings, history, fridge
+layouts, settings) and every photo.
+
+- **Download a backup** and **Restore from a file** are in Settings. Restoring replaces
+  everything, after first saving the cellar as it was as a "before a restore" backup, so a
+  mistaken restore can be undone from the same screen.
+- **Automatic backups** are made every 24 hours while the app is running and the newest 14 are
+  kept. They are listed in Settings, where each can be downloaded or restored.
+- A backup from an older version of Pourfolio restores into a newer one; the reverse is refused.
+
+Automatic backups live in `backups` inside the data folder, which is the same disk as the cellar.
+To protect against that disk failing, mount a folder from another drive into the container
+(for example at `/backups`) and set `POURFOLIO_BACKUP_DIR=/backups`, or include the data folder
+in your NAS's own backup job (Hyper Backup on a Synology).
 
 ## Develop
 

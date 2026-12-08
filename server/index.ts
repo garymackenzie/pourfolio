@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aiEnabled, askSommelier, explain, MODEL, orderAdvice, researchBottle, scanLabel } from "./ai.js";
+import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
 import { bottles, events, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
 import type { AppState } from "../shared/types.js";
 
@@ -245,6 +246,51 @@ app.post("/api/sommelier", async (c) => {
   return c.json(await askSommelier(question, stock, users.list(), forIds));
 });
 
+// ---------- Backups ----------
+
+const zipName = () => `pourfolio-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+const sendZip = (c: { body: Function }, data: Uint8Array | Buffer, name: string) =>
+  c.body(data, 200, { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${name}"` });
+
+/** A fresh backup of everything, as a download. */
+app.get("/api/backup", async (c) => sendZip(c, await createBackup(), zipName()));
+
+app.get("/api/backups", (c) => c.json(backupStatus()));
+app.post("/api/backups", async (c) => c.json(await saveBackup("manual"), 201));
+app.get("/api/backups/:name", (c) => {
+  const file = backupPath(c.req.param("name"));
+  return file ? sendZip(c, fs.readFileSync(file), path.basename(file)) : c.json({ error: "No such backup." }, 404);
+});
+
+const restored = (r: Awaited<ReturnType<typeof restoreBackup>>) => ({
+  ok: true,
+  bottles: r.restored.bottles,
+  backup_made_at: r.restored.created_at,
+  safety_backup: r.safety.name,
+});
+
+/** Restore from an uploaded backup file (the request body is the zip itself). */
+app.post("/api/restore", async (c) => {
+  const zip = new Uint8Array(await c.req.arrayBuffer());
+  if (!zip.length) return c.json({ error: "Choose a backup file first." }, 400);
+  try {
+    return c.json(restored(await restoreBackup(zip)));
+  } catch (err) {
+    return c.json({ error: explain(err) }, 400);
+  }
+});
+
+/** Restore from one of the backups kept on the server. */
+app.post("/api/backups/:name/restore", async (c) => {
+  const file = backupPath(c.req.param("name"));
+  if (!file) return c.json({ error: "No such backup." }, 404);
+  try {
+    return c.json(restored(await restoreBackup(fs.readFileSync(file))));
+  } catch (err) {
+    return c.json({ error: explain(err) }, 400);
+  }
+});
+
 // ---------- Export ----------
 
 app.get("/api/export", (c) => {
@@ -275,4 +321,5 @@ const port = Number(process.env.PORT ?? 8080);
 serve({ fetch: app.fetch, port }, () => {
   console.log(`Pourfolio is pouring on http://localhost:${port}`);
   if (!aiEnabled()) console.log("No ANTHROPIC_API_KEY set: label scanning and research are off.");
+  startBackupSchedule();
 });

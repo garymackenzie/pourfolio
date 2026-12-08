@@ -8,9 +8,7 @@ export const DATA_DIR = path.resolve(process.env.POURFOLIO_DATA ?? "data");
 export const PHOTO_DIR = path.join(DATA_DIR, "photos");
 fs.mkdirSync(PHOTO_DIR, { recursive: true });
 
-const db = new Database(path.join(DATA_DIR, "pourfolio.db"));
-db.pragma("journal_mode = WAL");
-db.pragma("foreign_keys = ON");
+export const DB_FILE = path.join(DATA_DIR, "pourfolio.db");
 
 // Schema changes are numbered and applied once each; the count lives in SQLite's user_version.
 const MIGRATIONS: string[] = [
@@ -103,18 +101,56 @@ ALTER TABLE locations ADD COLUMN zones TEXT NOT NULL DEFAULT '[]';
 UPDATE bottles SET slot_width = 2 WHERE lower(style) LIKE '%spark%' OR lower(style) LIKE '%champ%';
 `,
 ];
-const applied = db.pragma("user_version", { simple: true }) as number;
-MIGRATIONS.slice(applied).forEach((sql, i) => {
-  db.transaction(() => {
-    db.exec(sql);
-    db.pragma(`user_version = ${applied + i + 1}`);
-  })();
-});
+function open(): Database.Database {
+  const d = new Database(DB_FILE);
+  d.pragma("journal_mode = WAL");
+  d.pragma("foreign_keys = ON");
+  const applied = d.pragma("user_version", { simple: true }) as number;
+  if (applied > MIGRATIONS.length) {
+    d.close();
+    throw new Error("This database was made by a newer version of Pourfolio. Update Pourfolio to open it.");
+  }
+  MIGRATIONS.slice(applied).forEach((sql, i) => {
+    d.transaction(() => {
+      d.exec(sql);
+      d.pragma(`user_version = ${applied + i + 1}`);
+    })();
+  });
+  // A research job cannot survive a restart, so anything left pending is stale.
+  d.prepare(
+    "UPDATE bottles SET research_status = 'error', research_error = 'Interrupted by a restart. Try again.' WHERE research_status = 'pending'",
+  ).run();
+  return d;
+}
 
-// A research job cannot survive a restart, so anything left pending is stale.
-db.prepare(
-  "UPDATE bottles SET research_status = 'error', research_error = 'Interrupted by a restart. Try again.' WHERE research_status = 'pending'",
-).run();
+let db = open();
+
+/** Whole-database operations, for backup and restore. */
+export const database = {
+  schemaVersion: MIGRATIONS.length,
+  /** Write a consistent copy of the live database to a file. */
+  snapshot: (dest: string) => db.backup(dest).then(() => undefined),
+  /** Replace the live database with another SQLite file, upgrading it if it is from an older version. */
+  replaceWith(file: string) {
+    db.close();
+    const previous = `${DB_FILE}.replaced`;
+    fs.renameSync(DB_FILE, previous);
+    for (const ext of ["-wal", "-shm"]) fs.rmSync(DB_FILE + ext, { force: true });
+    try {
+      fs.copyFileSync(file, DB_FILE);
+      db = open();
+      fs.rmSync(previous, { force: true });
+    } catch (err) {
+      // Put the old database back rather than leave the app without one.
+      fs.rmSync(DB_FILE, { force: true });
+      for (const ext of ["-wal", "-shm"]) fs.rmSync(DB_FILE + ext, { force: true });
+      fs.renameSync(previous, DB_FILE);
+      db = open();
+      throw err;
+    }
+  },
+  counts: () => db.prepare("SELECT (SELECT COUNT(*) FROM bottles) AS bottles, (SELECT COALESCE(SUM(quantity), 0) FROM bottles) AS in_stock").get() as { bottles: number; in_stock: number },
+};
 
 type Row = Record<string, unknown>;
 
