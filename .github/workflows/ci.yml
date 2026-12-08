@@ -34,20 +34,63 @@ jobs:
           curl -fsS http://localhost:8080/ | grep -q '<title>Pourfolio</title>'
       - name: Back up and restore through the built server
         run: node scripts/backup-smoke.mjs http://localhost:8080
+      - name: Sign-in, sessions and guess limiting on a server with a password
+        env:
+          POURFOLIO_PASSWORD: ci-only-password
+        run: |
+          POURFOLIO_DATA="$RUNNER_TEMP/data-auth" PORT=8081 node dist/server/index.js &
+          for i in $(seq 1 20); do curl -fsS http://localhost:8081/healthz && break || sleep 0.5; done
+          node scripts/auth-smoke.mjs http://localhost:8081
+      - name: HTTPS with a supplied certificate
+        env:
+          POURFOLIO_PASSWORD: ci-only-password
+        run: |
+          mkdir -p "$RUNNER_TEMP/certs"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj "/CN=cellar.test" \
+            -addext "subjectAltName=DNS:cellar.test" -keyout "$RUNNER_TEMP/certs/key.pem" -out "$RUNNER_TEMP/certs/cert.pem"
+          POURFOLIO_TLS_CERT="$RUNNER_TEMP/certs/cert.pem" POURFOLIO_TLS_KEY="$RUNNER_TEMP/certs/key.pem" \
+            POURFOLIO_DATA="$RUNNER_TEMP/data-tls" PORT=8443 POURFOLIO_HTTP_PORT=8001 node dist/server/index.js &
+          scripts/tls-smoke.sh 8443 8001 "$RUNNER_TEMP/certs/cert.pem"
+      - name: HTTPS with a Let's Encrypt certificate, against a local test authority
+        run: |
+          go install github.com/letsencrypt/pebble/v2/cmd/pebble@v2.10.3
+          go install github.com/letsencrypt/pebble/v2/cmd/pebble-challtestsrv@v2.10.3
+          PATH="$(go env GOPATH)/bin:$PATH" scripts/acme-smoke.sh
 
   docker:
     name: Docker image
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -t pourfolio:ci .
+      - run: docker build --build-arg VERSION=ci-build -t pourfolio:ci .
       - name: Smoke test the container
         run: |
-          docker run -d --name pourfolio -p 8080:8080 pourfolio:ci
-          for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/state && break || sleep 1; done
-          curl -fsS http://localhost:8080/api/state | grep -q '"aiEnabled":false'
+          # Run with a password, as it would be when reachable from the internet.
+          docker run -d --name pourfolio -p 8080:8080 -e POURFOLIO_PASSWORD=ci-only-password pourfolio:ci
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/healthz && break || sleep 1; done
+          curl -fsS -u pourfolio:ci-only-password http://localhost:8080/api/state | grep -q '"aiEnabled":false'
           curl -fsS http://localhost:8080/ | grep -q '<title>Pourfolio</title>'
+      - name: Check what the automatic updater relies on
+        run: |
+          # The label Watchtower looks for, the version shown in Settings, and the health check.
+          test "$(docker inspect -f '{{ index .Config.Labels "com.centurylinklabs.watchtower.enable" }}' pourfolio)" = "true"
+          curl -fsS -u pourfolio:ci-only-password http://localhost:8080/api/state | grep -q '"version":"ci-build"'
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{ .State.Health.Status }}' pourfolio)" = "healthy" ] && break || sleep 2; done
+          test "$(docker inspect -f '{{ .State.Health.Status }}' pourfolio)" = "healthy"
       - name: Back up and restore through the container
+        env:
+          POURFOLIO_PASSWORD: ci-only-password
         run: node scripts/backup-smoke.mjs http://localhost:8080
+      - name: HTTPS with a supplied certificate, through the container
+        run: |
+          mkdir -p "$RUNNER_TEMP/certs"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj "/CN=cellar.test" \
+            -addext "subjectAltName=DNS:cellar.test" -keyout "$RUNNER_TEMP/certs/key.pem" -out "$RUNNER_TEMP/certs/cert.pem"
+          chmod 644 "$RUNNER_TEMP/certs/key.pem"
+          docker run -d --name pourfolio-tls -p 8443:8080 -p 8001:8000 -v "$RUNNER_TEMP/certs:/certs:ro" \
+            -e POURFOLIO_TLS_CERT=/certs/cert.pem -e POURFOLIO_TLS_KEY=/certs/key.pem -e POURFOLIO_PASSWORD=ci-only-password pourfolio:ci
+          scripts/tls-smoke.sh 8443 8001 "$RUNNER_TEMP/certs/cert.pem"
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{ .State.Health.Status }}' pourfolio-tls)" = "healthy" ] && break || sleep 2; done
+          test "$(docker inspect -f '{{ .State.Health.Status }}' pourfolio-tls)" = "healthy"
       - if: failure()
-        run: docker logs pourfolio || true
+        run: docker logs pourfolio || true; docker logs pourfolio-tls || true

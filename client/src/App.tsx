@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AppState, Bottle, Category, Location, Placement, User } from "../../shared/types";
-import { api, me as device } from "./api";
+import { api, me as device, onSignInNeeded } from "./api";
 import { Add, Edit } from "./AddEdit";
 import { Ask } from "./Ask";
 import { Detail } from "./Detail";
-import { Activity, ProfileSwitch, WhoAreYou } from "./People";
+import { Activity, ProfileSwitch, SignIn, WhoAreYou } from "./People";
 import { SettingsView } from "./Settings";
 import { average, ErrorNote, go, money, Score, Stars, Thumb, title, whereLabel, windowFlag } from "./ui";
 import { Where } from "./Where";
@@ -43,6 +43,8 @@ export function App() {
   const [users, setUsers] = useState<User[]>([]);
   const [meId, setMeId] = useState<number | null>(device.get());
   const [error, setError] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+  useEffect(() => onSignInNeeded(() => setSigningIn(true)), []);
   const setMe = (id: number) => {
     device.set(id);
     setMeId(id);
@@ -87,6 +89,17 @@ export function App() {
     const t = setInterval(refresh, 4000);
     return () => clearInterval(t);
   }, [pending, refresh]);
+
+  if (signingIn) {
+    return (
+      <SignIn
+        onDone={() => {
+          setSigningIn(false);
+          refresh();
+        }}
+      />
+    );
+  }
 
   if (!state) {
     return (

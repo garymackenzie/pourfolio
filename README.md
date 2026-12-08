@@ -46,45 +46,133 @@ ghcr.io/garymackenzie/pourfolio:latest
 | Port | `8080` in the container |
 | Volume | a folder of yours mounted at `/data` (database and photos; back this up) |
 | Environment | `ANTHROPIC_API_KEY`, and optionally `POURFOLIO_PASSWORD` |
+| Health check | `GET /healthz` (built into the image) |
 
-### Synology Container Manager
-
-1. Create a folder for the data in File Station, for example `docker/pourfolio`.
-2. In Container Manager, open **Registry**, choose **Settings**, **Add**, and add a registry
-   named `ghcr` with the URL `https://ghcr.io`, then select it and choose **Use**.
-3. Search for `garymackenzie/pourfolio`, download it and pick the `latest` tag.
-4. In **Image**, select it and choose **Run**. Turn on auto-restart, then on the next page:
-   - Port: a local port of your choice (say `8080`) to container port `8080`.
-   - Volume: your `docker/pourfolio` folder mounted at `/data`, read/write.
-   - Environment: add `ANTHROPIC_API_KEY` with your key (create one at
-     https://platform.claude.com).
-5. Open `http://<your-nas>:8080`.
-
-To update later: download the `latest` tag again in **Registry**, then in **Container** choose
-**Action**, **Reset** (your data is in the mounted folder, not the container).
-
-### Any other Docker host
+### Start it
 
 ```bash
 docker run -d --name pourfolio --restart unless-stopped -p 8080:8080 -v "$PWD/data:/data" -e ANTHROPIC_API_KEY=your-key ghcr.io/garymackenzie/pourfolio:latest
 ```
 
-Or build from source with the included compose file: copy `.env.example` to `.env`, add your
-key, and run `docker compose up -d --build`.
+Then open `http://<your-server>:8080`, and on a phone or tablet use "Add to Home Screen".
+Create an API key at https://platform.claude.com.
 
-On your phone or tablet, open the address and use "Add to Home Screen". The camera works over
-plain HTTP on your home network. If you expose Pourfolio beyond it, put it behind HTTPS and set
-`POURFOLIO_PASSWORD` (the username is `pourfolio`).
+Anything that runs containers works the same way: give it the image, the port, the volume and
+the environment from the table above. To build from source instead, copy `.env.example` to
+`.env`, add your key, and run `docker compose up -d --build`.
+
+To update by hand, pull `latest` again and recreate the container; your data is in the mounted
+folder, not the container.
+
+Step-by-step notes for particular hosts: [Synology](docs/synology.md).
+
+### Automatic updates
+
+Every change merged to `main` is published as a new `latest` image. A small updater container,
+[Watchtower](https://github.com/nicholas-fedor/watchtower) (the maintained fork), can run beside
+Pourfolio, check for a new image every few minutes, and recreate the Pourfolio container with the
+same port, volume and environment when one appears. Nothing on your network is opened to the
+internet: the server only makes outgoing requests to the registry.
+
+```bash
+docker run -d --name watchtower --restart unless-stopped -v /var/run/docker.sock:/var/run/docker.sock -e WATCHTOWER_LABEL_ENABLE=true -e WATCHTOWER_POLL_INTERVAL=300 -e WATCHTOWER_CLEANUP=true nickfedor/watchtower
+```
+
+| Setting | Meaning |
+|---|---|
+| `/var/run/docker.sock` mounted at the same path | lets Watchtower recreate containers |
+| `WATCHTOWER_LABEL_ENABLE=true` | only update containers labelled for it |
+| `WATCHTOWER_POLL_INTERVAL=300` | check every 5 minutes |
+| `WATCHTOWER_CLEANUP=true` | remove the old image after updating |
+
+The Pourfolio image already carries the label `com.centurylinklabs.watchtower.enable=true`, so
+with these settings Watchtower updates Pourfolio and leaves your other containers alone.
+
+Things to know:
+
+- **The image must be pullable.** GitHub makes a new package private. Either make it public (on
+  GitHub: your profile, **Packages**, `pourfolio`, **Package settings**, **Change visibility**),
+  or give Watchtower a login: create a GitHub token with only the `read:packages` scope, put it
+  in a Docker `config.json` with an entry for `ghcr.io`, mount that file at `/config.json` in the
+  Watchtower container, and see Watchtower's registry documentation for the details.
+- **Your data is safe across updates.** It lives in the mounted `/data` folder. When an update
+  changes the database, Pourfolio first saves it as it was as a "before an update" backup, listed
+  in Settings with the others.
+- **Checking it worked.** Settings shows the build that is running, and Watchtower's log records
+  each check and update.
+- **Pinning a version.** To stop following `main`, run a fixed tag such as `sha-1a2b3c4` instead
+  of `latest`; Watchtower only updates when the tag you run changes.
+- Watchtower has access to the Docker socket, which is full control of Docker on that machine.
+  That is what lets it recreate containers; it is also why it is limited to labelled containers.
+
+### HTTPS and access from outside your home
+
+Pourfolio can serve HTTPS itself; no reverse proxy is needed. Choose where the certificate
+comes from:
+
+**A free Let's Encrypt certificate**, fetched and renewed automatically. You need a domain name
+that points at your home (your own, or one from a dynamic DNS service), and ports 443 and 80
+forwarded on your router to the container.
+
+```bash
+docker run -d --name pourfolio --restart unless-stopped -p 443:8080 -p 80:8000 -v "$PWD/data:/data" -e POURFOLIO_TLS_DOMAIN=wine.example.com -e POURFOLIO_PASSWORD=a-long-password -e ANTHROPIC_API_KEY=your-key ghcr.io/garymackenzie/pourfolio:latest
+```
+
+Let's Encrypt checks you control the name by fetching a file over plain HTTP on port 80, so
+that port must reach the container from the internet, both the first time and at each renewal.
+The certificate is kept in the data folder and renewed a month before it runs out. If it cannot
+be fetched, the log and `http://<your-server>/` say why, and Pourfolio tries again every hour.
+
+**A certificate you supply**, for example from your own certificate authority, or one another
+tool keeps renewed. Mount the files and point at them:
+
+```bash
+docker run -d --name pourfolio --restart unless-stopped -p 443:8080 -p 80:8000 -v "$PWD/data:/data" -v "$PWD/certs:/certs:ro" -e POURFOLIO_TLS_CERT=/certs/fullchain.pem -e POURFOLIO_TLS_KEY=/certs/privkey.pem -e POURFOLIO_PASSWORD=a-long-password ghcr.io/garymackenzie/pourfolio:latest
+```
+
+When the files are replaced, Pourfolio picks up the new certificate within a minute, without a
+restart.
+
+With either, in the container:
+
+| Port | What it serves |
+|---|---|
+| `8080` | the app, over HTTPS |
+| `8000` | plain HTTP: Let's Encrypt's checks, and a redirect to HTTPS for everything else |
+
+Things to know:
+
+- **Set `POURFOLIO_PASSWORD`** before forwarding ports. Anyone opening the address is asked for
+  it once per device and stays signed in for six months; after 8 wrong passwords an address is
+  locked out for 15 minutes. It is the only thing between the internet and your cellar, since
+  profiles have no passwords of their own, so make it long.
+- **Use the HTTPS address everywhere**, at home too, and add it to your home screen from that
+  address. If it does not open from inside your home network, your router does not loop back
+  to itself: add the name to your local DNS pointing at the server's local address.
+- **Ports 443 and 80 already taken** on that machine? Publish different host ports and have the
+  router forward 443 and 80 to them. The outside ports must be 443 and 80 for Let's Encrypt; a
+  supplied certificate works on any port.
+- Settings shows the certificate in use and when it runs out.
+- If you would rather put a reverse proxy in front, leave the TLS settings off and set
+  `POURFOLIO_TRUST_PROXY=true` so wrong-password lockouts count the visitor's address.
+- To keep Pourfolio off the public internet entirely, put the server and your phones on a
+  private network such as Tailscale or WireGuard, with a supplied certificate if you want HTTPS.
 
 ## Configuration
 
 | Variable | Purpose |
 |---|---|
 | `ANTHROPIC_API_KEY` | Enables scanning, research and the sommelier |
-| `POURFOLIO_PASSWORD` | Optional shared password (HTTP basic auth, username `pourfolio`) |
+| `POURFOLIO_PASSWORD` | Optional shared password; each device signs in once. Set it before allowing access from outside |
+| `POURFOLIO_TLS_DOMAIN` | Serve HTTPS with a Let's Encrypt certificate for this domain name |
+| `POURFOLIO_TLS_EMAIL` | Optional contact address given to Let's Encrypt |
+| `POURFOLIO_TLS_CERT`, `POURFOLIO_TLS_KEY` | Serve HTTPS with this certificate (full chain) and key file instead |
+| `POURFOLIO_HTTP_PORT` | Plain-HTTP port used alongside HTTPS, default `8000` |
+| `POURFOLIO_ACME_DIRECTORY` | Certificate authority to ask: default Let's Encrypt, `staging` for its test service, or any ACME directory URL |
+| `POURFOLIO_TRUST_PROXY` | Set to `true` behind a reverse proxy, so wrong-password lockouts count the visitor's address |
 | `POURFOLIO_MODEL` | Claude model to use, default `claude-opus-5-5` |
 | `POURFOLIO_DATA` | Data folder, default `./data` (`/data` in Docker) |
-| `PORT` | Default `8080` |
+| `PORT` | Default `8080` (HTTPS when a TLS setting is on) |
 | `POURFOLIO_BACKUP_DIR` | Where automatic backups are kept, default `backups` inside the data folder |
 | `POURFOLIO_BACKUP_HOURS` | Hours between automatic backups, default `24` |
 | `POURFOLIO_BACKUP_KEEP` | How many automatic backups to keep, default `14` |
@@ -107,12 +195,14 @@ layouts, settings) and every photo.
   mistaken restore can be undone from the same screen.
 - **Automatic backups** are made every 24 hours while the app is running and the newest 14 are
   kept. They are listed in Settings, where each can be downloaded or restored.
+- **Before an update** changes the database, a copy of it as it was is saved automatically (the
+  newest 3 are kept).
 - A backup from an older version of Pourfolio restores into a newer one; the reverse is refused.
 
 Automatic backups live in `backups` inside the data folder, which is the same disk as the cellar.
 To protect against that disk failing, mount a folder from another drive into the container
 (for example at `/backups`) and set `POURFOLIO_BACKUP_DIR=/backups`, or include the data folder
-in your NAS's own backup job (Hyper Backup on a Synology).
+in whatever already backs up that machine.
 
 ## Develop
 

@@ -1,13 +1,16 @@
 // End-to-end check of backup and restore against a running Pourfolio server.
 // Usage: node scripts/backup-smoke.mjs http://localhost:8080
+// If the server has a password, pass it in POURFOLIO_PASSWORD; the script signs in first.
 import assert from "node:assert/strict";
 
 const base = process.argv[2] ?? "http://localhost:8080";
 let user = null;
+let cookie = "";
 
 async function call(method, path, body, raw = false) {
   const headers = {};
   if (user) headers["X-Pourfolio-User"] = String(user);
+  if (cookie) headers.Cookie = cookie;
   if (body && !raw) headers["Content-Type"] = "application/json";
   const res = await fetch(base + path, { method, headers, body: raw ? body : body && JSON.stringify(body) });
   return res;
@@ -17,6 +20,13 @@ const json = async (method, path, body) => {
   assert.ok(res.ok, `${method} ${path} -> ${res.status} ${await res.clone().text()}`);
   return res.json();
 };
+
+if (process.env.POURFOLIO_PASSWORD) {
+  assert.equal((await call("GET", "/api/bottles")).status, 401, "the cellar is closed before signing in");
+  const res = await call("POST", "/api/login", { password: process.env.POURFOLIO_PASSWORD });
+  assert.equal(res.status, 200, "sign in");
+  cookie = res.headers.getSetCookie()[0].split(";")[0];
+}
 
 // A cellar with a person, a bottle with a photo, and a rating.
 user = (await json("POST", "/api/users", { name: "CI" })).id;

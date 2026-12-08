@@ -141,6 +141,12 @@ export interface AppState {
   settings: Settings;
   aiEnabled: boolean;
   model: string;
+  /** The build that is running: a commit id, or "dev". */
+  version: string;
+  /** Whether this server asks for a password. */
+  signInRequired: boolean;
+  /** HTTPS served by Pourfolio itself. */
+  tls: { mode: "off" | "files" | "letsencrypt"; name: string; valid_until: string | null; problem: string };
 }
 
 export interface ScanResult {
