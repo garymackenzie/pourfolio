@@ -27,3 +27,12 @@ test("storage is broken down by what is using it, and unused photos are counted 
   assert.ok(use.database.bytes > 0 && use.database.files >= 1);
   assert.equal(use.total, use.database.bytes + 1870 + 4000 + 20);
 });
+
+test("unused photos can be removed, sparing ones in use and ones only just saved", async () => {
+  const { removeUnusedPhotos } = await import("./storage.js");
+  const old = new Date(Date.now() - 2 * 3_600_000);
+  for (const f of fs.readdirSync(PHOTO_DIR)) fs.utimesSync(path.join(PHOTO_DIR, f), old, old);
+  fs.writeFileSync(path.join(PHOTO_DIR, "just-now.jpg"), Buffer.alloc(40));
+  assert.deepEqual(removeUnusedPhotos(), { removed: 1, bytes: 70 });
+  assert.deepEqual(fs.readdirSync(PHOTO_DIR).sort(), ["back.jpg", "front.jpg", "just-now.jpg", "waiting.jpg"]);
+});

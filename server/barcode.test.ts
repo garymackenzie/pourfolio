@@ -65,7 +65,7 @@ test("a beer found by barcode becomes a draft with every filled field marked as 
   assert.equal(r.status, "found");
   assert.ok(r.status === "found");
   assert.deepEqual(r.draft, {
-    category: "beer", name: "Guinness Draught", producer: "Guinness", style: "Stout", country: "Ireland", abv: 4.1, volume_ml: 440, quantity: 4,
+    category: "beer", name: "Guinness Draught", producer: "Guinness", style: "Stout", country: "Ireland", abv: 4.1, volume_ml: 440, quantity: 4, barcode: "5000213101872",
   });
   assert.deepEqual(r.sources, { name: "lookup", producer: "lookup", style: "lookup", country: "lookup", abv: "lookup", volume_ml: "lookup" });
 
@@ -90,8 +90,10 @@ test("category, style and country are worked out from the category tags", () => 
 });
 
 test("what the product page does not say is left out, not guessed", () => {
-  const { draft, sources } = draftFromProduct({ product_name: " Mystery Ale ", categories_tags: ["en:beers"], quantity: "one bottle", nutriments: { alcohol: 0 } });
-  assert.deepEqual(draft, { category: "beer", name: "Mystery Ale" });
+  const { draft, sources } = draftFromProduct({ product_name: " Mystery Brew ", categories_tags: ["en:beers"], quantity: "one bottle", nutriments: { alcohol: 0 } });
+  assert.deepEqual(draft, { category: "beer", name: "Mystery Brew" });
+  // The name counts as something the page says: a stout filed only under lagers is still a stout.
+  assert.equal(draftFromProduct({ product_name: "Guinness Draught Stout", categories_tags: ["en:beers", "en:lagers"] }).draft.style, "Stout");
   assert.deepEqual(sources, { name: "lookup" });
   // The size falls back to the number Open Food Facts worked out itself.
   assert.equal(draftFromProduct({ product_name: "x", product_quantity: "568", product_quantity_unit: "ml" }).draft.volume_ml, 568);

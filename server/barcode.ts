@@ -13,10 +13,11 @@ export interface OffProduct {
   product_quantity?: string | number;
   product_quantity_unit?: string;
   alcohol_100g?: string | number;
+  image_front_url?: string;
   nutriments?: { alcohol?: string | number; alcohol_100g?: string | number; alcohol_value?: string | number };
 }
 
-const FIELDS = "product_name,product_name_en,generic_name,brands,categories_tags,origins_tags,manufacturing_places,quantity,product_quantity,product_quantity_unit,nutriments";
+const FIELDS = "product_name,product_name_en,generic_name,brands,categories_tags,origins_tags,manufacturing_places,quantity,product_quantity,product_quantity_unit,nutriments,image_front_url";
 /** Says what is asking, as Open Food Facts requests, and nothing about who is running it. */
 const USER_AGENT = "Pourfolio/1.0 (self-hosted cellar app)";
 
@@ -107,7 +108,8 @@ export function draftFromProduct(p: OffProduct): { draft: BottleInput; sources: 
   if (name) draft.name = name.slice(0, 200);
   const producer = p.brands?.split(",")[0]?.trim();
   if (producer) draft.producer = producer.slice(0, 200);
-  const style = styleOf(category, words);
+  // The name often says what the categories do not: "Draught Stout" filed only under beers.
+  const style = styleOf(category, [name.toLowerCase(), ...words]);
   if (style) draft.style = style;
   const country = countryOf(p, words);
   if (country) draft.country = country;
@@ -151,8 +153,32 @@ export async function lookUpBarcode(
     const { draft, sources } = draftFromProduct(body.product);
     // A page with neither a name nor a maker is no better than no page.
     if (!draft.name && !draft.producer) return { status: "not_found", code };
-    return { status: "found", code, draft, sources };
+    draft.barcode = code;
+    const image = body.product.image_front_url;
+    return { status: "found", code, draft, sources, ...(image && /^https?:\/\//.test(image) ? { image_url: image } : {}) };
   } catch {
     return unavailable("Open Food Facts could not be reached to look this barcode up.");
+  }
+}
+
+/**
+ * Fetch a product's picture to keep as the bottle's photo. Only a JPEG of sensible size, and only
+ * from Open Food Facts or the address the lookup was pointed at. Any trouble just means no photo.
+ */
+export async function fetchProductPhoto(
+  url: string,
+  get: typeof fetch = fetch,
+  base = process.env.POURFOLIO_BARCODE_API || "https://world.openfoodfacts.org",
+): Promise<Buffer | null> {
+  try {
+    const host = new URL(url).hostname;
+    if (!host.endsWith("openfoodfacts.org") && host !== new URL(base).hostname) return null;
+    const res = await get(url, { headers: { "user-agent": USER_AGENT }, signal: AbortSignal.timeout(8_000) });
+    if (!res.ok || !/^image\/jpe?g/.test(res.headers.get("content-type") ?? "")) return null;
+    const bytes = Buffer.from(await res.arrayBuffer());
+    // JPEG files start FF D8; anything else is not what it claims to be.
+    return bytes.length > 500 && bytes.length <= 6_000_000 && bytes[0] === 0xff && bytes[1] === 0xd8 ? bytes : null;
+  } catch {
+    return null;
   }
 }

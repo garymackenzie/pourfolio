@@ -57,7 +57,9 @@ export interface Bottle {
   special: boolean;
   /** Why it is special, e.g. "For our tenth anniversary". May be empty. */
   special_note: string;
-  /** When one was last opened (UTC, "YYYY-MM-DD HH:MM:SS"), or null if never. */
+  /** The number under its barcode, when it was added by one. May be empty. */
+  barcode: string;
+  /** When one was last opened or, if later, finished (UTC, "YYYY-MM-DD HH:MM:SS"), or null if never. */
   last_poured_at: string | null;
   slot_width: 1 | 2; // 2 for Champagne-shaped bottles that crowd the neighbouring slot
   added_by: number | null;
@@ -187,7 +189,7 @@ export interface ScanResult {
 
 /** What looking a barcode up in Open Food Facts came back with. */
 export type BarcodeLookup =
-  | { status: "found"; code: string; draft: BottleInput; sources: Partial<Record<ScanField, FieldSource>> }
+  | { status: "found"; code: string; draft: BottleInput; sources: Partial<Record<ScanField, FieldSource>>; /** The product's picture, for the server to fetch. */ image_url?: string }
   // No such product there.
   | { status: "not_found"; code: string }
   // The service could not be asked, or did not answer properly.
@@ -210,6 +212,10 @@ export interface WishlistItem {
   id: number;
   name: string;
   producer: string;
+  /** wine, beer, cider or other; empty when nobody has said. */
+  category: Category | "";
+  /** A label photo, when the wish came from a scan. May be empty. */
+  photo: string;
   /** As written, e.g. "2021" or "NV". */
   vintage: string;
   style: string;

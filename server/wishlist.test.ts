@@ -47,3 +47,16 @@ test("the newest wish is listed first, and a removed wish is gone without touchi
   assert.ok(wishlist.get(second.id));
   assert.ok(bottles.get(stocked.id));
 });
+
+test("a wish keeps its kind and its photo, and the photo is only given up when nothing else shows it", async () => {
+  const { bottles, wishlist } = await import("./db.js");
+  const kept = wishlist.create({ name: "Jaipur", category: "beer", photo: "../label-a.jpg" });
+  assert.equal(kept.category, "beer");
+  assert.equal(kept.photo, "label-a.jpg");
+  assert.equal(wishlist.create({ name: "Odd", category: "sake" as never }).category, "");
+  // It arrived and the bottle took the photo: removing the wish must not delete it.
+  bottles.create({ name: "Jaipur", photo: "label-a.jpg" });
+  assert.deepEqual(wishlist.remove(kept.id), []);
+  const dropped = wishlist.create({ name: "Never bought", photo: "label-b.jpg" });
+  assert.deepEqual(wishlist.remove(dropped.id), ["label-b.jpg"]);
+});

@@ -255,6 +255,7 @@ export function Detail({ id, state, bottles, locations, placements, open, users,
           {b.price_paid != null && <><dt>You paid</dt><dd>{money(b.price_paid, b.currency || state.settings.currency)}{b.purchased_from && ` at ${b.purchased_from}`}{b.purchased_at && `, ${b.purchased_at}`}</dd></>}
           {b.price_paid == null && b.purchased_from && <><dt>Bought from</dt><dd>{b.purchased_from}{b.purchased_at && `, ${b.purchased_at}`}</dd></>}
           {r?.typical_price != null && <><dt>Typical price</dt><dd>{money(r.typical_price, r.price_currency)}</dd></>}
+          {b.barcode && <><dt>Barcode</dt><dd>{b.barcode}</dd></>}
           {safeUrl(b.reorder_url) && <><dt>Your link</dt><dd><a href={safeUrl(b.reorder_url)} target="_blank" rel="noreferrer">{host(b.reorder_url)}</a></dd></>}
         </dl>
         {r?.price_note && <p className="muted">{r.price_note}</p>}

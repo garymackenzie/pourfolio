@@ -78,6 +78,11 @@ function OpenBottle({ pour, bottle, users, me, refresh, named }: { pour: Pour; b
           </button>
         </div>
       )}
+      {!finishing && (
+        <button className="link open-undo" onClick={() => confirm(`Put ${title(bottle)} back into stock, as if it had not been opened?`) && act(() => api.putBack(pour.id))}>
+          Opened by mistake? Put it back
+        </button>
+      )}
       <ErrorNote>{error}</ErrorNote>
     </li>
   );

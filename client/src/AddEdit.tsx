@@ -73,7 +73,7 @@ function BottleForm({
   // The bottle already recorded that this looks like, if any. Mentioned quietly while typing, asked about on saving.
   const twin = useMemo(
     () => (existing && onAddTo ? findMatch(d, existing) : null),
-    [existing, onAddTo, d.name, d.producer, d.vintage, d.category, d.volume_ml], // eslint-disable-line react-hooks/exhaustive-deps
+    [existing, onAddTo, d.name, d.producer, d.vintage, d.category, d.volume_ml, d.barcode], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const [asking, setAsking] = useState<{ twin: Bottle; entry: BottleInput } | null>(null);
   const entry = (): BottleInput => {
@@ -453,7 +453,8 @@ export function Add({ state, bottles, locations, scans, wishlist, query, refresh
             await topUp(twin, entry);
             await api.removeScan(scan.id);
             await refresh();
-            go(`/b/${twin.id}`);
+            // More waiting? Back to the list, as after an ordinary save.
+            go(scans.some((s) => s.id !== scan.id) ? "/add" : `/b/${twin.id}`);
           }}
           onSubmit={async (b) => {
             const created = await api.createBottle(b);
@@ -463,7 +464,7 @@ export function Add({ state, bottles, locations, scans, wishlist, query, refresh
             go(scans.some((s) => s.id !== scan.id) ? "/add" : `/b/${created.id}`);
           }}
           onWish={async (b) => {
-            // The wishlist keeps words, not pictures: the label photos go with the scan.
+            // The wish keeps the front label; the scan and its other photos go.
             await api.addWish(bottleToWish(b));
             await api.removeScan(scan.id);
             await refresh();
@@ -585,14 +586,18 @@ export function Add({ state, bottles, locations, scans, wishlist, query, refresh
       {photos.length > 0 && (
         <div className="scan-previews">{photos.map((p, i) => <img key={i} className="scan-preview" src={p} alt={`Label photo ${i + 1}`} />)}</div>
       )}
+      {photos.length === 0 && (found?.draft.photo || wish?.photo) && (
+        <div className="scan-previews"><img className="scan-preview" src={`/photos/${found?.draft.photo || wish?.photo}`} alt="Its picture" /></div>
+      )}
       {found && <p className="note">Found by its barcode ({found.code}) in Open Food Facts, which anyone can edit. Have a look before saving.</p>}
       <BottleForm
         initial={{
           ...(wish && wishToBottle(wish)),
           ...found?.draft,
-          // The number is kept in the notes: bottles have no barcode of their own to put it in.
-          ...(keptCode && /^\d{8,14}$/.test(keptCode) ? { notes: `Barcode ${keptCode}` } : {}),
-          photo: saved.photo ?? "",
+          // Keep the number even though the lookup found nothing, so a second scan of it is recognised.
+          ...(keptCode && /^\d{8,14}$/.test(keptCode) ? { barcode: keptCode } : {}),
+          // A photo taken now wins; otherwise the product's own picture, or the one the wish carried.
+          photo: saved.photo ?? found?.draft.photo ?? wish?.photo ?? "",
           more_photos: saved.more_photos ?? [],
         }}
         sources={found?.sources}

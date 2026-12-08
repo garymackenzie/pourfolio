@@ -10,7 +10,7 @@ const sameWish = (a: WishlistInput, b: WishlistInput) =>
 
 export const onWishlist = (wishlist: WishlistItem[], w: WishlistInput) => wishlist.some((x) => sameWish(x, w));
 
-/** What kind of drink a wish is, guessed from its style, since the wishlist does not ask. */
+/** What kind of drink a wish is, guessed from its style when nobody has said. */
 function categoryOf(style: string): Category {
   if (/\b(cider|cidre|perry)\b/i.test(style)) return "cider";
   if (/\b(beer|ale|ipa|stout|porter|lager|pils|pilsner|saison|bitter|lambic|gose)\b/i.test(style)) return "beer";
@@ -22,7 +22,7 @@ export function wishToBottle(w: WishlistItem): BottleInput {
   const year = /\b(1[89]|20)\d\d\b/.exec(w.vintage);
   // A price is only carried over when it is plainly one figure: "£18.50", not "£15 to £20".
   const figures = w.price.replace(/,(\d{3})\b/g, "$1").match(/\d+(?:\.\d+)?/g) ?? [];
-  const input: BottleInput = { category: categoryOf(w.style), name: w.name, producer: w.producer, style: w.style, purchased_from: w.retailer, reorder_url: w.url, notes: w.note };
+  const input: BottleInput = { category: w.category || categoryOf(w.style), photo: w.photo, name: w.name, producer: w.producer, style: w.style, purchased_from: w.retailer, reorder_url: w.url, notes: w.note };
   if (year) input.vintage = Number(year[0]);
   if (figures.length === 1) input.price_paid = Number(figures[0]);
   return input;
@@ -31,6 +31,8 @@ export function wishToBottle(w: WishlistItem): BottleInput {
 /** A wish made from the bottle form, for a scanned label that is wanted rather than owned. */
 export function bottleToWish(b: BottleInput): WishlistInput {
   return {
+    category: b.category ?? "",
+    photo: b.photo ?? "",
     name: b.name ?? "",
     producer: b.producer ?? "",
     vintage: b.vintage ? String(b.vintage) : "",
@@ -49,7 +51,7 @@ function WishForm({ initial, submitLabel, onSubmit, onCancel }: { initial: Wishl
   const text = (k: keyof WishlistInput, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label>
       {label}
-      <input value={d[k] ?? ""} onChange={(e) => setD((x) => ({ ...x, [k]: e.target.value }))} {...props} />
+      <input value={(d[k] as string | undefined) ?? ""} onChange={(e) => setD((x) => ({ ...x, [k]: e.target.value }))} {...props} />
     </label>
   );
   return (
@@ -67,6 +69,13 @@ function WishForm({ initial, submitLabel, onSubmit, onCancel }: { initial: Wishl
         }
       }}
     >
+      <div className="segmented" role="radiogroup" aria-label="Kind">
+        {(["wine", "beer", "cider", "other"] as Category[]).map((c) => (
+          <button key={c} type="button" role="radio" aria-checked={d.category === c} className={d.category === c ? "on" : ""} onClick={() => setD((x) => ({ ...x, category: x.category === c ? "" : c }))}>
+            {c}
+          </button>
+        ))}
+      </div>
       {text("name", "Name", { required: true, autoFocus: true, placeholder: "e.g. Les Clos Chablis Grand Cru" })}
       {text("producer", "Producer")}
       <div className="cols">
@@ -132,13 +141,14 @@ export function Wishlist({ wishlist, users, refresh }: Shared) {
         {wishlist.map((w) =>
           open === w.id ? (
             <li key={w.id}>
-              <WishForm initial={w} submitLabel="Save" onCancel={() => setOpen(null)} onSubmit={({ name, producer, vintage, style, note, retailer, price, url }) => api.updateWish(w.id, { name, producer, vintage, style, note, retailer, price, url }).then(done)} />
+              <WishForm initial={w} submitLabel="Save" onCancel={() => setOpen(null)} onSubmit={({ category, name, producer, vintage, style, note, retailer, price, url }) => api.updateWish(w.id, { category, name, producer, vintage, style, note, retailer, price, url }).then(done)} />
             </li>
           ) : (
             <li key={w.id} className="card pick">
+              {w.photo && <img className="wish-photo" src={`/photos/${w.photo}`} alt="" loading="lazy" />}
               <div className="card-body">
                 <h3>{[w.producer, w.name].filter(Boolean).join(" ")}</h3>
-                {(w.vintage || w.style) && <p className="muted sub">{[w.vintage, w.style].filter(Boolean).join(" · ")}</p>}
+                {(w.vintage || w.style || w.category) && <p className="muted sub">{[w.vintage, w.style || w.category].filter(Boolean).join(" · ")}</p>}
                 {w.note && <p className="why">{w.note}</p>}
                 {(w.price || w.retailer || w.url) && (
                   <p className="meta">

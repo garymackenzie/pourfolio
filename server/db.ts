@@ -132,6 +132,7 @@ const WRITABLE: Record<keyof BottleInput, (v: unknown) => unknown> = {
   slot_width: (v) => (int(v) === 2 ? 2 : 1),
   special: (v) => (v === true || v === 1 || v === "1" || v === "true" ? 1 : 0),
   special_note: (v) => str(v).slice(0, 200),
+  barcode: (v) => str(v).replace(/\D/g, "").slice(0, 14),
   photo: (v) => path.basename(str(v)),
   more_photos: (v) => JSON.stringify(Array.isArray(v) ? v.map((p) => path.basename(str(p))).filter(Boolean).slice(0, 5) : []),
 };
@@ -144,7 +145,7 @@ function coerce(input: BottleInput): Record<string, unknown> {
   return out;
 }
 
-const SELECT_BOTTLES = "SELECT *, (SELECT MAX(poured_at) FROM pours WHERE bottle_id = bottles.id) AS last_poured_at FROM bottles";
+const SELECT_BOTTLES = "SELECT *, (SELECT MAX(COALESCE(finished_at, poured_at)) FROM pours WHERE bottle_id = bottles.id) AS last_poured_at FROM bottles";
 
 export const bottles = {
   list(): Bottle[] {
@@ -227,6 +228,19 @@ export const bottles = {
 export const pours = {
   get(id: number): Pour | null {
     return (db.prepare("SELECT * FROM pours WHERE id = ?").get(id) as Pour | undefined) ?? null;
+  },
+  /**
+   * Undo an opening made by mistake: the bottle goes back into stock and the opening is forgotten.
+   * Only while it is still open. Its slot is not restored; it waits to be placed again.
+   */
+  putBack(id: number): Pour | null {
+    return db.transaction(() => {
+      const p = db.prepare("SELECT * FROM pours WHERE id = ? AND finished_at IS NULL").get(id) as Pour | undefined;
+      if (!p) return null;
+      db.prepare("DELETE FROM pours WHERE id = ?").run(id);
+      db.prepare("UPDATE bottles SET quantity = quantity + 1, updated_at = datetime('now') WHERE id = ?").run(p.bottle_id);
+      return p;
+    })();
   },
   /** Bottles that are open now, the longest open first. */
   open(): Pour[] {
@@ -468,18 +482,19 @@ export const scans = {
     const scan = this.get(id);
     db.prepare("DELETE FROM scans WHERE id = ?").run(id);
     if (!scan) return [];
-    const used = db.prepare("SELECT 1 FROM bottles WHERE photo = ? OR more_photos LIKE ? LIMIT 1");
-    return [scan.photo, ...scan.more_photos].filter((f) => f && !used.get(f, `%"${f}"%`));
+    return [scan.photo, ...scan.more_photos].filter((f) => f && !photoInUse(f));
   },
 };
 
 // Wishlist text is free-form, but nothing on it needs to be long.
-const WISH_FIELDS: Record<keyof WishlistInput, number> = { name: 200, producer: 200, vintage: 20, style: 80, note: 1000, retailer: 200, price: 40, url: 1000 };
+const WISH_FIELDS: Record<keyof WishlistInput, number> = { category: 10, photo: 80, name: 200, producer: 200, vintage: 20, style: 80, note: 1000, retailer: 200, price: 40, url: 1000 };
 function cleanWish(input: WishlistInput): Record<string, string> {
   const out: Record<string, string> = {};
   for (const key of Object.keys(WISH_FIELDS) as (keyof WishlistInput)[]) {
     if (key in input) out[key] = str(input[key]).slice(0, WISH_FIELDS[key]);
   }
+  if ("category" in out && !["wine", "beer", "cider", "other"].includes(out.category!)) out.category = "";
+  if ("photo" in out) out.photo = path.basename(out.photo!);
   return out;
 }
 
@@ -506,10 +521,23 @@ export const wishlist = {
     if (cols.length) db.prepare(`UPDATE wishlist SET ${cols.map((c) => `${c} = @${c}`).join(",")} WHERE id = @id`).run({ ...values, id });
     return this.get(id);
   },
-  remove(id: number) {
+  /** Forget a wish. Returns its photo if nothing else uses it, for the caller to delete. */
+  remove(id: number): string[] {
+    const wish = this.get(id);
     db.prepare("DELETE FROM wishlist WHERE id = ?").run(id);
+    return wish?.photo && !photoInUse(wish.photo) ? [wish.photo] : [];
   },
 };
+
+/** Whether a bottle, a wish or a waiting scan still shows this photo. */
+export function photoInUse(file: string): boolean {
+  const like = `%"${file}"%`;
+  return !!(
+    db.prepare("SELECT 1 FROM bottles WHERE photo = ? OR more_photos LIKE ? LIMIT 1").get(file, like) ||
+    db.prepare("SELECT 1 FROM wishlist WHERE photo = ? LIMIT 1").get(file) ||
+    db.prepare("SELECT 1 FROM scans WHERE photo = ? OR more_photos LIKE ? LIMIT 1").get(file, like)
+  );
+}
 
 export const events = {
   log(userId: number | null, action: Event["action"], bottle: Pick<Bottle, "id" | "name" | "producer"> | null, detail = "") {

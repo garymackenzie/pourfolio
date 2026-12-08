@@ -91,3 +91,20 @@ test("the warning comes sooner for bubbles, and not at all for what keeps", () =
   assert.deepEqual(openFor({ category: "wine", style: "Sparkling" }, ago(2), now), { label: "open 2 days", long: true });
   assert.deepEqual(openFor({ category: "other", style: "Whisky" }, ago(30), now), { label: "open 30 days", long: false });
 });
+
+test("an opening made by mistake can be put back, but only while the bottle is open", async () => {
+  const { bottles, pours } = await import("./db.js");
+  const b = bottles.create({ name: "Opened by mistake", quantity: 2 });
+  bottles.pour(b.id, null, null, "");
+  const open = pours.open().find((p) => p.bottle_id === b.id)!;
+  assert.equal(bottles.get(b.id)!.quantity, 1);
+  assert.ok(pours.putBack(open.id));
+  assert.equal(bottles.get(b.id)!.quantity, 2);
+  assert.equal(pours.open().some((p) => p.bottle_id === b.id), false);
+  assert.equal(bottles.get(b.id)!.last_poured_at, null);
+  // Once finished, it is drunk: there is nothing to put back.
+  bottles.pour(b.id, null, null, "", undefined, true);
+  const done = bottles.pours(b.id)[0]!;
+  assert.equal(pours.putBack(done.id), null);
+  assert.equal(bottles.get(b.id)!.quantity, 1);
+});

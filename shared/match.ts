@@ -9,9 +9,10 @@ export interface MatchDraft {
   vintage?: number | string | null;
   category?: Bottle["category"] | null;
   volume_ml?: number | string | null;
+  barcode?: string | null;
 }
 
-type Existing = Pick<Bottle, "name" | "producer" | "vintage" | "category" | "volume_ml"> & { quantity?: number };
+type Existing = Pick<Bottle, "name" | "producer" | "vintage" | "category" | "volume_ml"> & { quantity?: number; barcode?: string };
 
 // Words that say what kind of place made it rather than which one. People and labels
 // include or drop them freely ("Château Margaux" / "Margaux", "Thornbridge Brewery" / "Thornbridge").
@@ -114,6 +115,10 @@ function strength(a: Key, b: Key): 0 | 1 | 2 {
  * A different vintage or a different known size is a different bottle.
  */
 export function findMatch<T extends Existing>(draft: MatchDraft, existing: T[]): T | null {
+  // The same barcode is the same product, whatever the two were called.
+  const code = draft.barcode?.trim();
+  const byCode = code ? existing.filter((b) => b.barcode === code) : [];
+  if (byCode.length) return byCode.find((b) => (b.quantity ?? 0) > 0) ?? byCode[0]!;
   const d = keyOf(draft);
   if (!d.full) return null;
   let best: T | null = null;
@@ -132,19 +137,38 @@ export function findMatch<T extends Existing>(draft: MatchDraft, existing: T[]):
 const blank = (v: unknown) => v == null || v === "" || (Array.isArray(v) && v.length === 0);
 
 // Details a new entry may know that the existing record does not.
-const FILL = ["producer", "style", "varietals", "region", "country", "abv", "volume_ml", "purchased_from", "purchased_at", "reorder_url", "notes"] as const;
+const FILL = ["producer", "style", "varietals", "region", "country", "abv", "volume_ml", "purchased_from", "purchased_at", "reorder_url"] as const;
 
 /**
  * What to change on an existing bottle when a new entry is added to it:
  * the stock goes up by the entry's quantity, and gaps are filled from the entry.
  * Nothing already recorded is overwritten.
  */
+/** "Added 6 on 2026-12-08: 12.50 GBP each, from Darcy's. Gift from Sam." or "" when the entry adds nothing new. */
+function batchNote(existing: Bottle, entry: BottleInput, more: number): string {
+  const said = (v: unknown) => (blank(v) ? "" : String(v).trim());
+  const price = existing.price_paid != null && !blank(entry.price_paid) && Number(entry.price_paid) !== existing.price_paid ? `${entry.price_paid}${entry.currency ? ` ${entry.currency}` : ""} each` : "";
+  const from = !blank(existing.purchased_from) && said(entry.purchased_from) && said(entry.purchased_from) !== existing.purchased_from ? `from ${said(entry.purchased_from)}` : "";
+  const note = !blank(existing.notes) && said(entry.notes) && !existing.notes.includes(said(entry.notes)) ? said(entry.notes) : "";
+  if (!price && !from && !note) return "";
+  const on = said(entry.purchased_at) || new Date().toISOString().slice(0, 10);
+  const head = more > 0 ? `Added ${more} on ${on}` : `Noted on ${on}`;
+  const facts = [price, from].filter(Boolean).join(", ");
+  return [facts ? `${head}: ${facts}.` : `${head}.`, note].filter(Boolean).join(" ");
+}
+
 export function addTo(existing: Bottle, entry: BottleInput): BottleInput {
   const out: BottleInput = {};
   const more = Math.max(0, whole(entry.quantity) ?? 0);
   if (more > 0) out.quantity = existing.quantity + more;
   const fill = out as Record<string, unknown>;
   for (const k of FILL) if (blank(existing[k]) && !blank(entry[k])) fill[k] = entry[k];
+  if (blank(existing.barcode) && !blank(entry.barcode)) out.barcode = entry.barcode;
+  // What this batch cost and where it came from is kept as a line in the notes when the
+  // record already holds an earlier batch's details, so it is not lost.
+  const batch = batchNote(existing, entry, more);
+  if (batch) out.notes = [existing.notes, batch].filter(Boolean).join("\n");
+  else if (blank(existing.notes) && !blank(entry.notes)) out.notes = entry.notes;
   // A price means little without its currency, so they travel together.
   if (existing.price_paid == null && !blank(entry.price_paid)) {
     out.price_paid = entry.price_paid;

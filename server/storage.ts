@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { StorageUse } from "../shared/types.js";
 import { BACKUP_DIR } from "./backup.js";
-import { bottles, DATA_DIR, DB_FILE, PHOTO_DIR, scans } from "./db.js";
+import { bottles, DATA_DIR, DB_FILE, PHOTO_DIR, scans, wishlist } from "./db.js";
 
 /** Every file under a folder, with its size. A folder that is missing is simply empty. */
 function files(dir: string): { file: string; bytes: number }[] {
@@ -36,10 +36,11 @@ export function storageUse(): StorageUse {
   const counted = new Set([...backups, ...photos, ...database].map((f) => f.file));
   const other = all.filter((f) => !counted.has(f.file));
 
-  // A photo is in use while a bottle shows it or a scan is waiting on it.
+  // A photo is in use while a bottle or a wish shows it, or a scan is waiting on it.
   const used = new Set<string>();
   for (const b of bottles.list()) for (const p of [b.photo, ...b.more_photos]) if (p) used.add(p);
   for (const s of scans.list()) for (const p of [s.photo, ...s.more_photos]) if (p) used.add(p);
+  for (const w of wishlist.list()) if (w.photo) used.add(w.photo);
   const unused = photos.filter((f) => !used.has(path.basename(f.file)));
 
   const part = (list: { bytes: number }[]) => ({ bytes: sum(list), files: list.length });
@@ -50,4 +51,29 @@ export function storageUse(): StorageUse {
     backups: part(backups),
     other: part(other),
   };
+}
+
+/**
+ * Delete photos that no bottle, wish or waiting scan shows. Ones saved in the last hour are
+ * left alone: they may belong to a bottle someone is in the middle of adding.
+ */
+export function removeUnusedPhotos(olderThanMs = 3_600_000): { removed: number; bytes: number } {
+  const used = new Set<string>();
+  for (const b of bottles.list()) for (const p of [b.photo, ...b.more_photos]) if (p) used.add(p);
+  for (const s of scans.list()) for (const p of [s.photo, ...s.more_photos]) if (p) used.add(p);
+  for (const w of wishlist.list()) if (w.photo) used.add(w.photo);
+  let removed = 0;
+  let bytes = 0;
+  for (const f of files(PHOTO_DIR)) {
+    if (used.has(path.basename(f.file))) continue;
+    try {
+      if (Date.now() - fs.statSync(f.file).mtimeMs < olderThanMs) continue;
+      fs.rmSync(f.file);
+      removed++;
+      bytes += f.bytes;
+    } catch {
+      // already gone
+    }
+  }
+  return { removed, bytes };
 }
