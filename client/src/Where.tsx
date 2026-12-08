@@ -108,7 +108,23 @@ function LocationForm({ initial, onSave, onCancel }: { initial: Partial<Location
 
 // ---------- The fridge drawing ----------
 
-type Selection = { bottle: Bottle; moving?: Placement } | null;
+// moving: a bottle lifted out of a slot. once: a single bottle taken off an open shelf.
+type Selection = { bottle: Bottle; moving?: Placement; once?: boolean } | null;
+
+/** One bottle standing on an open shelf, drawn in its own colour with its initials on the label. */
+function Standing({ b, on, onClick }: { b: Bottle; on: boolean; onClick: () => void }) {
+  const short = b.category === "beer" || b.category === "cider";
+  return (
+    <button className={`standing ${short ? "short" : ""} ${b.slot_width === 2 ? "wide" : ""} ${on ? "picked" : ""}`} style={{ ["--tint" as string]: tint(b) }} onClick={onClick} aria-label={`${title(b)}${b.vintage ? ` ${b.vintage}` : ""}`} title={title(b)}>
+      <svg viewBox="0 0 24 64" aria-hidden="true">
+        <path d="M9.5 1h5v15c0 4 6 6 6 14v30a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3V30c0-8 6-10 6-14z" />
+        <rect className="label" x="4.5" y="34" width="15" height="16" rx="1" />
+      </svg>
+      <span>{initials(b)}</span>
+    </button>
+  );
+}
+const MOST_STANDING = 8;
 
 function Fridge({
   l, bottles, placements, sel, picked, tip, onSlot, onBottle,
@@ -190,6 +206,9 @@ export function Where({ bottles, locations, placements, query, refresh }: Shared
   });
   const [picked, setPicked] = useState<Placement | null>(() => placements.find((p) => p.id === Number(query.get("focus"))) ?? null);
 
+  // The suggestions sit below the layout, folded away until asked for; this device remembers which.
+  const [tidyOpen, setTidyOpen] = useState(() => localStorage.getItem("pourfolio.tidy-open") === "1");
+
   const slotted = locations.filter(isSlotted);
   const tip = sel ? suggest(sel.bottle, locations, placements, bottles, sel.moving?.id) : null;
   // Bottles waiting for a slot: unplaced, and not living somewhere that is only tracked by shelf.
@@ -198,6 +217,22 @@ export function Where({ bottles, locations, placements, query, refresh }: Shared
     .filter(({ b, n }) => n > 0 && !locations.some((l) => l.id === b.location_id && !isSlotted(l)));
   const tidy = misplaced(locations, placements, bottles);
   const pickedBottle = picked && bottles.find((b) => b.id === picked.bottle_id);
+
+  // A bottle picked up from an open shelf, and how many of each bottle stand loose rather than in slots.
+  const [stood, setStood] = useState<Bottle | null>(null);
+  const looseOf = (b: Bottle) => b.quantity - placedCount(b.id);
+  /** Stand the selected bottle on a shelf that has no slots. Loose bottles of one record all live in one place. */
+  const stand = (l: Location, shelf: number | null) => {
+    if (!sel) return;
+    const s = sel;
+    act(async () => {
+      if (s.moving) await api.unplace(s.moving.id);
+      await api.updateBottle(s.bottle.id, { location_id: l.id, shelf });
+      setSel(null);
+      if (query.has("place")) go("/where");
+    });
+  };
+  const open = locations.filter((l) => !isSlotted(l));
 
   const act = async (fn: () => Promise<unknown>) => {
     try {
@@ -214,7 +249,7 @@ export function Where({ bottles, locations, placements, query, refresh }: Shared
     act(async () => {
       await api.place({ id: s.moving?.id, bottle_id: s.bottle.id, location_id: l.id, shelf, slot });
       // Keep placing while more of the same bottle are waiting.
-      const left = s.moving ? 0 : s.bottle.quantity - placedCount(s.bottle.id) - 1;
+      const left = s.moving || s.once ? 0 : s.bottle.quantity - placedCount(s.bottle.id) - 1;
       setSel(left > 0 ? { bottle: s.bottle } : null);
       if (query.has("place") && left <= 0) go("/where");
     });
@@ -252,10 +287,23 @@ export function Where({ bottles, locations, placements, query, refresh }: Shared
         <div className="bar placing">
           <p>
             <strong>{sel.moving ? "Moving" : "Placing"} {title(sel.bottle)}.</strong>{" "}
-            {tip ? <>Tap a highlighted slot. The glowing one is suggested: {tip.reason}.</> : "No free slot fits it."}
+            {tip ? <>Tap a highlighted slot. The glowing one is suggested: {tip.reason}.</> : slotted.length > 0 ? "No free slot fits it." : ""}
+            {open.length > 0 && " Or tap a shelf to stand it there."}
             {sel.bottle.slot_width === 2 && " It needs two slots side by side."}
           </p>
           <button className="btn" onClick={() => { setSel(null); if (query.has("place")) go("/where"); }}>Done</button>
+        </div>
+      )}
+      {!sel && stood && (
+        <div className="bar">
+          <p>
+            <strong>{title(stood)}{stood.vintage ? ` ${stood.vintage}` : ""}</strong>
+            <span className="muted"> · {locations.find((l) => l.id === stood.location_id)?.name}{stood.shelf ? `, shelf ${stood.shelf}` : ""} · ideal {targetTemp(stood)}°C</span>
+          </p>
+          <div className="actions">
+            <a className="btn primary" href={`#/b/${stood.id}`}>Open</a>
+            <button className="btn" onClick={() => { setSel({ bottle: stood, once: true }); setStood(null); }}>Move</button>
+          </div>
         </div>
       )}
       {!sel && picked && pickedBottle && (
@@ -283,31 +331,11 @@ export function Where({ bottles, locations, placements, query, refresh }: Shared
         </section>
       )}
 
-      {tidy.length > 0 && !sel && (
-        <section className="unit plain">
-          <header><div><h2>Worth moving</h2><p className="muted small">Bottles sitting in the wrong temperature zone</p></div></header>
-          <ul className="tidy">
-            {tidy.map(({ placement, from, to }) => {
-              const b = bottles.find((x) => x.id === placement.bottle_id)!;
-              return (
-                <li key={placement.id}>
-                  <span>
-                    <strong>{title(b)}</strong> is at {from.temp_c}°C on shelf {placement.shelf}; it wants about {to.target}°C.
-                  </span>
-                  <button className="btn" onClick={() => act(() => api.place({ id: placement.id, bottle_id: b.id, location_id: to.location_id, shelf: to.shelf, slot: to.slot }))}>
-                    Move to shelf {to.shelf}, slot {to.slot}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-
       <div className="units">
         {locations.map((l) => {
-          const here = stock.filter((b) => b.location_id === l.id);
-          const total = isSlotted(l) ? placements.filter((p) => p.location_id === l.id).length : here.reduce((n, b) => n + b.quantity, 0);
+          // On an open shelf, only the bottles not sitting in a slot somewhere else.
+          const here = stock.filter((b) => b.location_id === l.id && (isSlotted(l) || looseOf(b) > 0));
+          const total = isSlotted(l) ? placements.filter((p) => p.location_id === l.id).length : here.reduce((n, b) => n + looseOf(b), 0);
           const loose = here.filter((b) => !b.shelf || b.shelf > l.shelves);
           return (
             <section key={l.id} className={`unit ${l.kind}`}>
@@ -354,17 +382,30 @@ export function Where({ bottles, locations, placements, query, refresh }: Shared
                   picked={picked}
                   tip={tip}
                   onSlot={(shelf, slot) => put(l, shelf, slot)}
-                  onBottle={(p) => { if (!sel) setPicked(picked?.id === p.id ? null : p); }}
+                  onBottle={(p) => { if (!sel) { setStood(null); setPicked(picked?.id === p.id ? null : p); } }}
                 />
               ) : (
                 <>
-                  <ol className="shelves">
+                  <ol className="shelves standing-shelves">
                     {Array.from({ length: l.shelves }, (_, i) => {
-                      const on = here.filter((b) => b.shelf === i + 1);
+                      const shelf = l.shelves > 1 ? i + 1 : null;
+                      const on = here.filter((b) => (l.shelves > 1 ? b.shelf === i + 1 : true));
+                      // Already standing here? Then it is not somewhere to move it to.
+                      const target = sel != null && !(sel.bottle.location_id === l.id && (sel.bottle.shelf ?? null) === shelf && !sel.moving);
                       return (
-                        <li key={i}>
+                        <li key={i} className={target ? "target" : ""}>
                           <span className="shelf-no">{l.shelves > 1 ? i + 1 : ""}</span>
-                          <div className="shelf">{on.length ? on.map((b) => <Chip key={b.id} b={b} n={b.quantity} />) : <em>Empty</em>}</div>
+                          <div className="stand">
+                            {on.flatMap((b) => {
+                              const n = looseOf(b);
+                              const shown = Array.from({ length: Math.min(n, MOST_STANDING) }, (_, k) => (
+                                <Standing key={`${b.id}-${k}`} b={b} on={stood?.id === b.id} onClick={() => { if (!sel) { setPicked(null); setStood(stood?.id === b.id ? null : b); } }} />
+                              ));
+                              return n > MOST_STANDING ? [...shown, <span key={`${b.id}-more`} className="more">+{n - MOST_STANDING}</span>] : shown;
+                            })}
+                            {target && <button className="stand-here" onClick={() => stand(l, shelf)}>Stand it here</button>}
+                            {!on.length && !target && <em>Empty</em>}
+                          </div>
                         </li>
                       );
                     })}
@@ -372,7 +413,7 @@ export function Where({ bottles, locations, placements, query, refresh }: Shared
                   {l.shelves > 1 && loose.length > 0 && (
                     <div className="loose">
                       <p className="muted small">In here, shelf not recorded</p>
-                      <div className="shelf">{loose.map((b) => <Chip key={b.id} b={b} n={b.quantity} />)}</div>
+                      <div className="shelf">{loose.map((b) => <Chip key={b.id} b={b} n={looseOf(b)} />)}</div>
                     </div>
                   )}
                 </>
@@ -382,6 +423,38 @@ export function Where({ bottles, locations, placements, query, refresh }: Shared
           );
         })}
       </div>
+
+      {tidy.length > 0 && !sel && (
+        <details
+          className="unit plain tidy-box"
+          open={tidyOpen}
+          onToggle={(e) => {
+            const open = (e.target as HTMLDetailsElement).open;
+            setTidyOpen(open);
+            localStorage.setItem("pourfolio.tidy-open", open ? "1" : "0");
+          }}
+        >
+          <summary>
+            <h2>Worth moving <span className="count">{tidy.length}</span></h2>
+            <p className="muted small">Bottles sitting in the wrong temperature zone</p>
+          </summary>
+          <ul className="tidy">
+            {tidy.map(({ placement, from, to }) => {
+              const b = bottles.find((x) => x.id === placement.bottle_id)!;
+              return (
+                <li key={placement.id}>
+                  <span>
+                    <strong>{title(b)}</strong> is at {from.temp_c}°C on shelf {placement.shelf}; it wants about {to.target}°C.
+                  </span>
+                  <button className="btn" onClick={() => act(() => api.place({ id: placement.id, bottle_id: b.id, location_id: to.location_id, shelf: to.shelf, slot: to.slot }))}>
+                    Move to shelf {to.shelf}, slot {to.slot}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
 
       {slotted.length === 0 && tray.length > 0 && locations.length > 0 && (
         <section className="unit plain">

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { BarcodeLookup, Bottle, BottleInput, Category, FieldSource, Location, ScanField, ScanResult } from "../../shared/types";
 import { api, photoToJpeg } from "./api";
 import { readBarcode } from "./barcode";
 import type { Shared } from "./App";
+import { addTo, findMatch } from "../../shared/match";
 import { isSlotted, isSparkling } from "../../shared/placement";
-import { ErrorNote, go } from "./ui";
+import { ErrorNote, go, title } from "./ui";
 
 type Draft = BottleInput & { varietalsText?: string };
 
@@ -16,6 +17,8 @@ function BottleForm({
   submitLabel,
   onSubmit,
   onCancel,
+  existing,
+  onAddTo,
 }: {
   initial: Draft;
   /** After a scan: which fields were read from a label and which were looked up. */
@@ -25,6 +28,10 @@ function BottleForm({
   submitLabel: string;
   onSubmit: (b: BottleInput) => Promise<void>;
   onCancel: () => void;
+  /** When adding: the bottles already recorded, so the same one is not recorded twice by accident. */
+  existing?: Bottle[];
+  /** The person chose to add this entry to a bottle that is already there. */
+  onAddTo?: (twin: Bottle, entry: BottleInput) => Promise<void>;
 }) {
   const [d, setD] = useState<Draft>({
     category: "wine",
@@ -59,25 +66,42 @@ function BottleForm({
     );
   };
   const from = new Set(Object.values(sources));
+  // The bottle already recorded that this looks like, if any. Mentioned quietly while typing, asked about on saving.
+  const twin = useMemo(
+    () => (existing && onAddTo ? findMatch(d, existing) : null),
+    [existing, onAddTo, d.name, d.producer, d.vintage, d.category, d.volume_ml], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const [asking, setAsking] = useState<{ twin: Bottle; entry: BottleInput } | null>(null);
+  const entry = (): BottleInput => {
+    const { varietalsText, ...rest } = d;
+    if (!widthTouched) rest.slot_width = isSparkling(String(rest.style ?? "")) ? 2 : 1;
+    if (tried) rest.quantity = 0;
+    return { ...rest, varietals: (varietalsText ?? "").split(",").map((s) => s.trim()).filter(Boolean) };
+  };
+  const save = async (job: () => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await job();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+      setAsking(null);
+    }
+  };
   const loc = locations.find((l) => l.id === Number(d.location_id));
   const grapes = d.category === "beer" ? "Hops / malts" : d.category === "cider" ? "Apples" : "Grapes";
 
   return (
+    <>
     <form
       className="form"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
-        setBusy(true);
-        setError("");
-        const { varietalsText, ...rest } = d;
-        if (!widthTouched) rest.slot_width = isSparkling(String(rest.style ?? "")) ? 2 : 1;
-        if (tried) rest.quantity = 0;
-        try {
-          await onSubmit({ ...rest, varietals: (varietalsText ?? "").split(",").map((s) => s.trim()).filter(Boolean) });
-        } catch (err) {
-          setError((err as Error).message);
-          setBusy(false);
-        }
+        const b = entry();
+        // Already recorded? Ask before making a second record of the same bottle.
+        if (twin) setAsking({ twin, entry: b });
+        else save(() => onSubmit(b));
       }}
     >
       {from.size > 0 && (
@@ -100,6 +124,11 @@ function BottleForm({
         {text("vintage", "Vintage", { type: "number", inputMode: "numeric", min: 1800, max: 2100, placeholder: "NV" })}
         {text("style", "Style", { placeholder: d.category === "wine" ? "Red, White, Rosé…" : d.category === "beer" ? "IPA, Stout…" : "" })}
       </div>
+      {twin && (
+        <p className="muted small" role="status">
+          You already have this: <a className="link" href={`#/b/${twin.id}`}>{fullTitle(twin)}</a>, {inStock(twin)}.
+        </p>
+      )}
       {text("varietalsText", grapes, { placeholder: "Separate with commas" })}
       <div className="cols">
         {text("region", "Region")}
@@ -176,6 +205,59 @@ function BottleForm({
         <button className="btn" type="button" onClick={onCancel}>Cancel</button>
       </div>
     </form>
+    {asking && onAddTo && (
+      <DuplicateSheet
+        twin={asking.twin}
+        more={Number(asking.entry.quantity) || 0}
+        busy={busy}
+        onAdd={() => save(() => onAddTo(asking.twin, asking.entry))}
+        onSeparate={() => save(() => onSubmit(asking.entry))}
+        onCancel={() => setAsking(null)}
+      />
+    )}
+    </>
+  );
+}
+
+const fullTitle = (b: Bottle) => `${title(b)}${b.vintage ? ` ${b.vintage}` : ""}`;
+const inStock = (b: Bottle) => (b.quantity > 0 ? `${b.quantity} in stock` : "none in stock");
+
+/** Asked on saving a new bottle that is already recorded: top up the existing record, or keep two? */
+function DuplicateSheet({
+  twin, more, busy, onAdd, onSeparate, onCancel,
+}: {
+  twin: Bottle;
+  /** How many are being added. None when it was only tried elsewhere. */
+  more: number;
+  busy: boolean;
+  onAdd: () => void;
+  onSeparate: () => void;
+  onCancel: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onCancel();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  return (
+    <div className="sheet-over" onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
+      <div className="sheet" role="alertdialog" aria-modal="true" aria-label="You already have this">
+        <h2>You already have this</h2>
+        <p>
+          <a className="link" href={`#/b/${twin.id}`}>{fullTitle(twin)}</a>, {inStock(twin)}.{" "}
+          {more > 0
+            ? `Add ${more} more to it, or keep it as a separate bottle?`
+            : "Note this on it, or keep it as a separate record? Its stock stays as it is."}
+        </p>
+        <div className="actions">
+          <button className="btn primary" disabled={busy} onClick={onAdd} autoFocus>
+            {busy ? "Saving…" : more > 0 ? `Add ${more} to it` : "Use that one"}
+          </button>
+          <button className="btn" disabled={busy} onClick={onSeparate}>Keep separate</button>
+          <button className="link" disabled={busy} onClick={onCancel}>Cancel</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -231,7 +313,7 @@ function ScanQueue({ scans, refresh }: Pick<Shared, "scans" | "refresh">) {
   );
 }
 
-export function Add({ state, locations, scans, refresh, scanId }: Shared & { scanId?: number }) {
+export function Add({ state, bottles, locations, scans, refresh, scanId }: Shared & { scanId?: number }) {
   const [step, setStep] = useState<"start" | "barcode" | "photos" | "sending" | "form">("start");
   const [photos, setPhotos] = useState<string[]>([]);
   const [saved, setSaved] = useState<{ photo?: string; more_photos?: string[] }>({});
@@ -315,6 +397,14 @@ export function Add({ state, locations, scans, refresh, scanId }: Shared & { sca
     }
   };
 
+  // Add a new entry to a bottle that is already recorded: more stock, and any details it was missing.
+  const topUp = async (twin: Bottle, entry: BottleInput) => {
+    // Someone may have poured one since this page loaded, so count from what the server has now.
+    const { bottle } = await api.bottle(twin.id);
+    const change = addTo(bottle, entry);
+    if (Object.keys(change).length) await api.updateBottle(bottle.id, change);
+  };
+
   const pickers = (
     <>
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ""; }} />
@@ -345,6 +435,14 @@ export function Add({ state, locations, scans, refresh, scanId }: Shared & { sca
           defaultCurrency={state.settings.currency}
           submitLabel="Save and look it up"
           onCancel={() => go("/add")}
+          existing={bottles}
+          onAddTo={async (twin, entry) => {
+            // The photos are kept if the bottle had none; otherwise they go with the scan.
+            await topUp(twin, entry);
+            await api.removeScan(scan.id);
+            await refresh();
+            go(`/b/${twin.id}`);
+          }}
           onSubmit={async (b) => {
             const created = await api.createBottle(b);
             await api.removeScan(scan.id);
@@ -481,6 +579,12 @@ export function Add({ state, locations, scans, refresh, scanId }: Shared & { sca
         defaultCurrency={state.settings.currency}
         submitLabel={state.aiEnabled ? "Save and look it up" : "Save"}
         onCancel={() => go("/")}
+        existing={bottles}
+        onAddTo={async (twin, entry) => {
+          await topUp(twin, entry);
+          await refresh();
+          go(`/b/${twin.id}`);
+        }}
         onSubmit={async (b) => {
           const created = await api.createBottle(b);
           await refresh();

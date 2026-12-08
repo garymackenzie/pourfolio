@@ -1,4 +1,4 @@
-import type { AiUsageSummary, AppState, BarcodeLookup, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Scan, Settings, SommelierAnswer, UpdateCheck, User } from "../../shared/types";
+import type { AiUsageSummary, AppState, BarcodeLookup, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Scan, Settings, SommelierAnswer, StorageUse, UpdateCheck, User } from "../../shared/types";
 
 export interface BackupInfo {
   name: string;
@@ -56,6 +56,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 
 export const api = {
   saveAiKey: (key: string) => call<AppState["aiKey"] & { checked: boolean }>("PUT", "/api/ai-key", { key }),
+  storage: () => call<StorageUse>("GET", "/api/storage"),
   updateCheck: (fresh = false) => call<UpdateCheck>("GET", `/api/update-check${fresh ? "?fresh=1" : ""}`),
   aiUsage: () => call<AiUsageSummary[]>("GET", "/api/ai-usage"),
   removeAiKey: () => call<AppState["aiKey"]>("DELETE", "/api/ai-key"),

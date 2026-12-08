@@ -227,6 +227,18 @@ export interface Scan {
   error: string;
 }
 
+/** How much room the data folder takes on the server, in bytes, and what is taking it. */
+export interface StorageUse {
+  total: number;
+  /** The database and the side files SQLite keeps beside it. */
+  database: { bytes: number; files: number };
+  /** Label photos; `unused` are those no bottle or waiting scan refers to. */
+  photos: { bytes: number; files: number; unused: { bytes: number; files: number } };
+  backups: { bytes: number; files: number };
+  /** Anything else in the folder, such as the saved API key and certificates. */
+  other: { bytes: number; files: number };
+}
+
 /** Whether a newer version than the one running has been released. */
 export interface UpdateCheck {
   /** latest: running the newest. behind: a newer one exists. unknown: could not tell, see reason. */
