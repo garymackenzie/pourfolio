@@ -1,4 +1,4 @@
-import type { AiUsageSummary, AppState, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Scan, Settings, SommelierAnswer, UpdateCheck, User } from "../../shared/types";
+import type { AiUsageSummary, AppState, BarcodeLookup, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Scan, Settings, SommelierAnswer, UpdateCheck, User } from "../../shared/types";
 
 export interface BackupInfo {
   name: string;
@@ -82,6 +82,7 @@ export const api = {
   scans: () => call<Scan[]>("GET", "/api/scans"),
   retryScan: (id: number) => call<Scan>("POST", `/api/scans/${id}/retry`),
   removeScan: (id: number) => call<{ ok: true }>("DELETE", `/api/scans/${id}`),
+  barcode: (code: string) => call<BarcodeLookup>("GET", `/api/barcode/${encodeURIComponent(code)}`),
   uploadPhoto: (image: string) => call<{ photo: string }>("POST", "/api/photos", { image }),
   locations: () => call<Location[]>("GET", "/api/locations"),
   createLocation: (l: Partial<Location>) => call<Location>("POST", "/api/locations", l),

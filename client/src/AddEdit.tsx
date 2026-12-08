@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
-import type { Bottle, BottleInput, Category, FieldSource, Location, ScanField, ScanResult } from "../../shared/types";
+import { useEffect, useRef, useState } from "react";
+import type { BarcodeLookup, Bottle, BottleInput, Category, FieldSource, Location, ScanField, ScanResult } from "../../shared/types";
 import { api, photoToJpeg } from "./api";
+import { readBarcode } from "./barcode";
 import type { Shared } from "./App";
 import { isSlotted, isSparkling } from "../../shared/placement";
 import { ErrorNote, go } from "./ui";
@@ -57,7 +58,7 @@ function BottleForm({
       </label>
     );
   };
-  const scanned = Object.keys(sources).length > 0;
+  const from = new Set(Object.values(sources));
   const loc = locations.find((l) => l.id === Number(d.location_id));
   const grapes = d.category === "beer" ? "Hops / malts" : d.category === "cider" ? "Apples" : "Grapes";
 
@@ -79,10 +80,10 @@ function BottleForm({
         }
       }}
     >
-      {scanned && (
+      {from.size > 0 && (
         <p className="legend">
-          <span className="key from-label">Read from the label</span>
-          <span className="key from-lookup">Looked up or worked out: worth a check</span>
+          {from.has("label") && <span className="key from-label">Read from the label</span>}
+          {from.has("lookup") && <span className="key from-lookup">Looked up or worked out: worth a check</span>}
         </p>
       )}
       <div className="segmented" role="radiogroup" aria-label="Category">
@@ -231,13 +232,54 @@ function ScanQueue({ scans, refresh }: Pick<Shared, "scans" | "refresh">) {
 }
 
 export function Add({ state, locations, scans, refresh, scanId }: Shared & { scanId?: number }) {
-  const [step, setStep] = useState<"start" | "photos" | "sending" | "form">("start");
+  const [step, setStep] = useState<"start" | "barcode" | "photos" | "sending" | "form">("start");
   const [photos, setPhotos] = useState<string[]>([]);
   const [saved, setSaved] = useState<{ photo?: string; more_photos?: string[] }>({});
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
+  const barcodeCamera = useRef<HTMLInputElement>(null);
+  // A barcode being dealt with: the number once known, what is happening now, and what went wrong.
+  const [barcode, setBarcode] = useState({ code: "", busy: "", problem: "" });
+  const [found, setFound] = useState<Extract<BarcodeLookup, { status: "found" }> | null>(null);
+  // Set when the details are going to be typed in after a barcode found nothing, so the number is not lost.
+  const [keptCode, setKeptCode] = useState("");
+
+  const lookUpBarcode = async (code: string) => {
+    setBarcode({ code, busy: "Looking it up…", problem: "" });
+    try {
+      const r = await api.barcode(code);
+      if (r.status === "found") {
+        setFound(r);
+        setStep("form");
+        return;
+      }
+      const problem = r.status === "not_found" ? `Open Food Facts doesn't know barcode ${r.code}.` : r.reason;
+      setBarcode({ code: r.code, busy: "", problem: `${problem} You can scan the label or enter it by hand instead.` });
+    } catch (e) {
+      setBarcode({ code, busy: "", problem: (e as Error).message });
+    }
+  };
+
+  const onBarcodePhoto = async (file?: File) => {
+    if (!file) return;
+    setStep("barcode");
+    setBarcode((b) => ({ ...b, busy: "Reading the barcode…", problem: "" }));
+    const code = await readBarcode(file).catch(() => null);
+    if (code) return lookUpBarcode(code);
+    setBarcode((b) => ({ ...b, busy: "", problem: "No barcode could be read from that photo. Try again with the bars sharp, well lit and filling most of the picture, or type the number printed under them." }));
+  };
+
+  // Backing out of the camera lands on the barcode screen, where the number can be typed instead.
+  // React does not pass on a file input's "cancel", so it is listened for directly.
+  useEffect(() => {
+    const input = barcodeCamera.current;
+    if (step !== "start" || !input) return;
+    const onCancel = () => setStep("barcode");
+    input.addEventListener("cancel", onCancel);
+    return () => input.removeEventListener("cancel", onCancel);
+  }, [step, scanId]);
 
   const onPhoto = async (file?: File) => {
     if (!file) return;
@@ -277,6 +319,7 @@ export function Add({ state, locations, scans, refresh, scanId }: Shared & { sca
     <>
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ""; }} />
       <input ref={library} type="file" accept="image/*" hidden onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+      <input ref={barcodeCamera} type="file" accept="image/*" capture="environment" hidden aria-label="Photo of a barcode" onChange={(e) => { onBarcodePhoto(e.target.files?.[0]); e.target.value = ""; }} />
     </>
   );
 
@@ -324,17 +367,64 @@ export function Add({ state, locations, scans, refresh, scanId }: Shared & { sca
           <button className="btn primary big" onClick={() => camera.current?.click()}>
             {state.aiEnabled ? (scans.length || sent ? "Scan another label" : "Scan a label") : "Take a photo"}
           </button>
-          <button className="btn big" onClick={() => library.current?.click()}>Choose a photo</button>
-          <button className="btn big" onClick={() => setStep("form")}>Enter by hand</button>
+          <button className="btn big" onClick={() => barcodeCamera.current?.click()}>Scan a barcode</button>
+          <div className="pair">
+            <button className="btn big" onClick={() => library.current?.click()}>Choose a photo</button>
+            <button className="btn big" onClick={() => setStep("form")}>Enter by hand</button>
+          </div>
           {pickers}
           <p className="muted">
             {state.aiEnabled
               ? "Start with the front label, square and in focus. You can add the back label too. Labels are read in the background, so you can scan a whole case one after another and check them afterwards."
               : "Label reading is off because no Anthropic API key has been added in Settings. Photos are still saved with the bottle."}
+            {" "}A barcode is quickest for beer and supermarket wine.
           </p>
           <ErrorNote>{error}</ErrorNote>
         </div>
         <ScanQueue scans={scans} refresh={refresh} />
+      </>
+    );
+  }
+
+  if (step === "barcode") {
+    const busy = !!barcode.busy;
+    return (
+      <>
+        <header className="masthead"><h1>Scan a barcode</h1></header>
+        <div className="add-start">
+          {busy && <p className="note busy">{barcode.busy}</p>}
+          <ErrorNote>{barcode.problem}</ErrorNote>
+          <button className="btn primary big" disabled={busy} onClick={() => barcodeCamera.current?.click()}>
+            {barcode.problem ? "Photograph it again" : "Photograph the barcode"}
+          </button>
+          <form className="barcode-entry" onSubmit={(e) => { e.preventDefault(); lookUpBarcode(barcode.code.replace(/[\s-]/g, "")); }}>
+            <label htmlFor="barcode-number">Or type the number under the bars</label>
+            <input
+              id="barcode-number"
+              inputMode="numeric"
+              autoComplete="off"
+              required
+              pattern="[\d\s\-]{8,20}"
+              title="8 to 14 digits"
+              placeholder="e.g. 5000213101872"
+              value={barcode.code}
+              disabled={busy}
+              onChange={(e) => setBarcode({ code: e.target.value, busy: "", problem: barcode.problem })}
+            />
+            <button className="btn" disabled={busy}>Look it up</button>
+          </form>
+          {barcode.problem && (
+            <div className="pair">
+              <button className="btn big" disabled={busy} onClick={() => camera.current?.click()}>{state.aiEnabled ? "Scan the label" : "Take a photo"}</button>
+              <button className="btn big" disabled={busy} onClick={() => { setKeptCode(barcode.code.replace(/[\s-]/g, "")); setStep("form"); }}>Enter by hand</button>
+            </div>
+          )}
+          {pickers}
+          <p className="muted">
+            Fill the picture with the barcode. It is looked up in Open Food Facts, a free public database: only the number is sent, and no Claude API credit is used.
+          </p>
+          <button className="link" disabled={busy} onClick={() => { setBarcode({ code: "", busy: "", problem: "" }); setStep("start"); }}>Back</button>
+        </div>
       </>
     );
   }
@@ -377,8 +467,16 @@ export function Add({ state, locations, scans, refresh, scanId }: Shared & { sca
       {photos.length > 0 && (
         <div className="scan-previews">{photos.map((p, i) => <img key={i} className="scan-preview" src={p} alt={`Label photo ${i + 1}`} />)}</div>
       )}
+      {found && <p className="note">Found by its barcode ({found.code}) in Open Food Facts, which anyone can edit. Have a look before saving.</p>}
       <BottleForm
-        initial={{ photo: saved.photo ?? "", more_photos: saved.more_photos ?? [] }}
+        initial={{
+          ...found?.draft,
+          // The number is kept in the notes: bottles have no barcode of their own to put it in.
+          ...(keptCode && /^\d{8,14}$/.test(keptCode) ? { notes: `Barcode ${keptCode}` } : {}),
+          photo: saved.photo ?? "",
+          more_photos: saved.more_photos ?? [],
+        }}
+        sources={found?.sources}
         locations={locations}
         defaultCurrency={state.settings.currency}
         submitLabel={state.aiEnabled ? "Save and look it up" : "Save"}

@@ -221,6 +221,11 @@ input::placeholder, textarea::placeholder { color: #7d7288; }
 .segmented button.on { background: var(--claret-deep); color: var(--text); font-weight: 600; }
 
 .add-start { display: grid; gap: 12px; max-width: 440px; width: 100%; margin: 24px auto; text-align: center; }
+.add-start .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.add-start .pair .btn { padding: 0 8px; }
+.barcode-entry { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; text-align: left; margin-top: 6px; }
+.barcode-entry label { grid-column: 1 / -1; color: var(--muted); }
+.barcode-entry input { min-width: 0; }
 .reading { display: grid; gap: 16px; justify-items: center; padding-top: 24px; }
 .reading img, .scan-preview { max-height: 46vh; max-width: 100%; border-radius: var(--radius); }
 .scan-preview { max-height: 220px; align-self: center; }

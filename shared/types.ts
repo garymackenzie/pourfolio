@@ -178,6 +178,14 @@ export interface ScanResult {
   unsure: string;
 }
 
+/** What looking a barcode up in Open Food Facts came back with. */
+export type BarcodeLookup =
+  | { status: "found"; code: string; draft: BottleInput; sources: Partial<Record<ScanField, FieldSource>> }
+  // No such product there.
+  | { status: "not_found"; code: string }
+  // The service could not be asked, or did not answer properly.
+  | { status: "unavailable"; code: string; reason: string };
+
 export interface SommelierAnswer {
   answer: string;
   picks: { bottle_id: number; why: string }[];
