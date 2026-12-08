@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type BackupStatus, type RestoreResult } from "./api";
 import type { Shared } from "./App";
-import type { AiUsageSummary, UpdateCheck } from "../../shared/types";
+import type { AiUsageSummary, StorageUse, UpdateCheck } from "../../shared/types";
 import { Avatar, ErrorNote, Section } from "./ui";
 
 export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shared) {
@@ -104,6 +104,8 @@ export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shar
       </Section>
 
       <Backups bottles={bottles.length} refresh={refresh} />
+
+      <Storage />
     </>
   );
 }
@@ -246,6 +248,46 @@ function AiKey({ state, refresh }: { state: Shared["state"]; refresh: () => Prom
 const KIND = { auto: "Automatic", manual: "Saved by hand", "before-restore": "Before a restore", "before-upgrade": "Before an update" };
 const size = (n: number) => (n > 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** What the cellar's data takes up on the server, largest first. */
+function Storage() {
+  const [use, setUse] = useState<StorageUse | null>(null);
+  useEffect(() => {
+    api.storage().then(setUse, () => setUse(null));
+  }, []);
+  if (!use) return null;
+  const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+  const rows = [
+    { name: "Backups", ...use.backups, detail: count(use.backups.files, "backup") },
+    { name: "Photos", ...use.photos, detail: count(use.photos.files, "photo") },
+    { name: "Database", ...use.database, detail: "Bottles, ratings, history and research" },
+    { name: "Other", ...use.other, detail: "The saved API key and certificates" },
+  ]
+    .filter((r) => r.bytes > 0)
+    .sort((a, b) => b.bytes - a.bytes);
+  return (
+    <Section title="Data store size">
+      <p>
+        <strong>{size(use.total)}</strong> on the server in all.
+      </p>
+      <ul className="storage">
+        {rows.map((r) => (
+          <li key={r.name}>
+            <span className="what">{r.name}<small>{r.detail}</small></span>
+            <span className="bar-track" aria-hidden="true"><i style={{ width: `${Math.max(2, (r.bytes / use.total) * 100)}%` }} /></span>
+            <span className="how-much">{size(r.bytes)}</span>
+          </li>
+        ))}
+      </ul>
+      {use.photos.unused.files > 0 && (
+        <p className="muted small">
+          {count(use.photos.unused.files, "photo")} ({size(use.photos.unused.bytes)}) no longer {use.photos.unused.files === 1 ? "belongs" : "belong"} to any bottle or scan.
+        </p>
+      )}
+      <p className="muted small">Each backup holds a full copy of the database and photos, so backups are usually the largest part.</p>
+    </Section>
+  );
+}
 
 function Backups({ bottles, refresh }: { bottles: number; refresh: () => Promise<void> }) {
   const [status, setStatus] = useState<BackupStatus | null>(null);

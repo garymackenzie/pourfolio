@@ -466,3 +466,11 @@ table.usage th { font-weight: 500; color: var(--muted); }
 .stand-here { align-self: center; margin: 0 0 8px 8px; padding: 8px 14px; border-radius: 999px; border: 1px dashed var(--gold); background: transparent; color: var(--gold); font: inherit; font-size: 0.88rem; cursor: pointer; }
 /* A location of kind "shelf" is still a unit, not a row of chips. */
 .unit.shelf { display: grid; align-items: initial; min-height: 0; }
+
+/* Data store size in Settings */
+.storage { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 10px; }
+.storage li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(40px, 1fr) auto; align-items: center; gap: 12px; }
+.storage .what small { display: block; color: var(--muted); font-size: 0.78rem; }
+.storage .bar-track { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.storage .bar-track i { display: block; height: 100%; border-radius: 4px; background: var(--gold); }
+.storage .how-much { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
