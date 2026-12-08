@@ -32,22 +32,48 @@ It runs as one small container with a SQLite file, and installs to your phone's 
 Label scanning, research and the sommelier use the Claude API and need an Anthropic API key.
 Without one, Pourfolio still works as a manual catalogue with photos.
 
-## Run it with Docker
+## Run it
 
-```bash
-cp .env.example .env
+Pourfolio is one container. It needs one folder for its data and, optionally, an API key.
+A ready-built image for Intel/AMD and ARM machines is published on every change to `main`:
+
+```
+ghcr.io/garymackenzie/pourfolio:latest
 ```
 
-Put your Anthropic API key in `.env` (create one at https://platform.claude.com), then:
+| Setting | Value |
+|---|---|
+| Port | `8080` in the container |
+| Volume | a folder of yours mounted at `/data` (database and photos; back this up) |
+| Environment | `ANTHROPIC_API_KEY`, and optionally `POURFOLIO_PASSWORD` |
+
+### Synology Container Manager
+
+1. Create a folder for the data in File Station, for example `docker/pourfolio`.
+2. In Container Manager, open **Registry**, choose **Settings**, **Add**, and add a registry
+   named `ghcr` with the URL `https://ghcr.io`, then select it and choose **Use**.
+3. Search for `garymackenzie/pourfolio`, download it and pick the `latest` tag.
+4. In **Image**, select it and choose **Run**. Turn on auto-restart, then on the next page:
+   - Port: a local port of your choice (say `8080`) to container port `8080`.
+   - Volume: your `docker/pourfolio` folder mounted at `/data`, read/write.
+   - Environment: add `ANTHROPIC_API_KEY` with your key (create one at
+     https://platform.claude.com).
+5. Open `http://<your-nas>:8080`.
+
+To update later: download the `latest` tag again in **Registry**, then in **Container** choose
+**Action**, **Reset** (your data is in the mounted folder, not the container).
+
+### Any other Docker host
 
 ```bash
-docker compose up -d --build
+docker run -d --name pourfolio --restart unless-stopped -p 8080:8080 -v "$PWD/data:/data" -e ANTHROPIC_API_KEY=your-key ghcr.io/garymackenzie/pourfolio:latest
 ```
 
-Open `http://<your-server>:8080`. The database and photos live in `./data`; back that folder up.
+Or build from source with the included compose file: copy `.env.example` to `.env`, add your
+key, and run `docker compose up -d --build`.
 
-On your phone, open the same address and use "Add to Home Screen". The camera works over plain
-HTTP on your home network. If you expose Pourfolio beyond it, put it behind HTTPS and set
+On your phone or tablet, open the address and use "Add to Home Screen". The camera works over
+plain HTTP on your home network. If you expose Pourfolio beyond it, put it behind HTTPS and set
 `POURFOLIO_PASSWORD` (the username is `pourfolio`).
 
 ## Configuration
