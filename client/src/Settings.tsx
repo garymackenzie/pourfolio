@@ -77,16 +77,7 @@ export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shar
         </form>
       </Section>
 
-      <Section title="Label scanning and research">
-        {state.aiEnabled ? (
-          <p>On, using <code>{state.model}</code>. Each bottle researched makes one web-search request to the Anthropic API, billed to your key.</p>
-        ) : (
-          <p>
-            Off. Set <code>ANTHROPIC_API_KEY</code> in the server's environment (see the README) and restart to scan labels, look up ratings and
-            pairings, and ask the sommelier. Everything else works without it.
-          </p>
-        )}
-      </Section>
+      <AiKey state={state} refresh={refresh} />
 
       <Section title="Version">
         <p>
@@ -108,6 +99,75 @@ export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shar
 
       <Backups bottles={bottles.length} refresh={refresh} />
     </>
+  );
+}
+
+/** Where the Anthropic API key is entered, checked and removed. */
+function AiKey({ state, refresh }: { state: Shared["state"]; refresh: () => Promise<void> }) {
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const { source, hint } = state.aiKey;
+  const act = async (fn: () => Promise<string>) => {
+    setBusy(true);
+    setError("");
+    setNote("");
+    try {
+      setNote(await fn());
+      setKey("");
+      await refresh();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section title="Label scanning and research">
+      {source === "none" ? (
+        <p>
+          Off. Add an Anthropic API key to scan labels, look up ratings and pairings, and ask the sommelier. Everything else works without
+          one. Create a key at <a className="link" href="https://platform.claude.com" target="_blank" rel="noreferrer">platform.claude.com</a>.
+        </p>
+      ) : (
+        <p>
+          On, using <code>{state.model}</code> with the key ending <code>{hint.replace("…", "")}</code>
+          {source === "environment" ? ", which comes from the server's environment" : ""}. Each bottle researched makes one web-search
+          request to the Anthropic API, billed to that key.
+        </p>
+      )}
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          act(async () => ((await api.saveAiKey(key)).checked ? "Key saved and accepted by Anthropic." : "Key saved. Anthropic could not be reached to check it."));
+        }}
+      >
+        <input
+          type="password"
+          autoComplete="off"
+          aria-label="Anthropic API key"
+          placeholder={source === "none" ? "Paste an API key (sk-ant-…)" : "Paste a different key to replace it"}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+        />
+        <button className="btn primary" disabled={busy || !key.trim()}>{busy ? "Checking…" : "Save key"}</button>
+      </form>
+      {note && <p className="muted small">{note}</p>}
+      <ErrorNote>{error}</ErrorNote>
+      {source === "settings" && (
+        <div className="actions">
+          <button className="btn" disabled={busy} onClick={() => confirm("Remove the saved API key?") && act(async () => (await api.removeAiKey(), "Key removed."))}>
+            Remove the saved key
+          </button>
+        </div>
+      )}
+      <p className="muted small">
+        The key is kept on the server, is never shown again, and is left out of backups and exports, so re-enter it after restoring onto a new
+        machine.
+      </p>
+    </Section>
   );
 }
 

@@ -141,6 +141,8 @@ export interface AppState {
   settings: Settings;
   aiEnabled: boolean;
   model: string;
+  /** Where the Anthropic API key comes from, and its last few characters. Never the key itself. */
+  aiKey: { source: "settings" | "environment" | "none"; hint: string };
   /** The build that is running: a commit id, or "dev". */
   version: string;
   /** Whether this server asks for a password. */
