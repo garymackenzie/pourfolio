@@ -15,6 +15,10 @@ It runs as one small container with a SQLite file, and installs to your phone's 
   printed, looks up what the labels leave out, and colours each field by where it came from so
   you know what to check before saving. Labels are read in the background, so you can scan a
   whole case one bottle after another and check them when they are ready.
+- **Special bottles** can be marked as such, with the reason. They carry a banner, the app asks
+  before one is opened, and the sommelier keeps them for occasions that deserve them.
+- **Rate it later.** A bottle opened without a rating waits at the top of the cellar for two
+  weeks, for each person who has not rated it.
 - **Research** each bottle with web search: ratings by source, pairings, origin, serving advice,
   drinking window, typical price and retailers in your country, checking your favourite shops first.
 - **A drawing of your fridge**: say how many shelves and slots per shelf it has (and which shelves

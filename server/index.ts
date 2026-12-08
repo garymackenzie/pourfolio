@@ -140,6 +140,8 @@ app.post("/api/bottles/:id/pour", async (c) => {
   const before = bottles.get(idOf(c));
   if (!before) return c.json({ error: "No such bottle." }, 404);
   if (before.quantity < 1) return c.json({ error: "There are none left to pour." }, 400);
+  // A special bottle is only opened on purpose.
+  if (before.special && body.sure !== true) return c.json({ error: "This is a special bottle. Confirm that you mean to open it.", special: true }, 409);
   const b = bottles.pour(before.id, who(c), rating, note, Number.isInteger(body.placement_id) ? body.placement_id : undefined)!;
   events.log(who(c), "poured", b, [rating && `${rating}★`, note, `${b.quantity} left`].filter(Boolean).join(" · "));
   return c.json(b);

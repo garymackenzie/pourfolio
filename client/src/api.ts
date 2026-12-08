@@ -69,8 +69,8 @@ export const api = {
   updateBottle: (id: number, b: BottleInput) => call<Bottle>("PUT", `/api/bottles/${id}`, b),
   deleteBottle: (id: number) => call<{ ok: true }>("DELETE", `/api/bottles/${id}`),
   research: (id: number) => call<Bottle>("POST", `/api/bottles/${id}/research`),
-  pour: (id: number, rating: number | null, note: string, placement_id?: number) =>
-    call<Bottle>("POST", `/api/bottles/${id}/pour`, { rating, note, placement_id }),
+  pour: (id: number, rating: number | null, note: string, placement_id?: number, sure = false) =>
+    call<Bottle>("POST", `/api/bottles/${id}/pour`, { rating, note, placement_id, sure }),
   rate: (id: number, rating: number | null, note = "") => call<Bottle>("PUT", `/api/bottles/${id}/rating`, { rating, note }),
   users: () => call<User[]>("GET", "/api/users"),
   createUser: (name: string) => call<User>("POST", "/api/users", { name }),

@@ -80,6 +80,8 @@ function toBottle(r: Row, ratings: UserRating[] = []): Bottle {
     ...(rest as unknown as Bottle),
     varietals: JSON.parse((r.varietals as string) || "[]"),
     more_photos: JSON.parse((r.more_photos as string) || "[]"),
+    special: Boolean(r.special),
+    last_poured_at: (r.last_poured_at as string | null) ?? null,
     research: r.research ? (JSON.parse(r.research as string) as Research) : null,
     ratings,
   };
@@ -128,6 +130,8 @@ const WRITABLE: Record<keyof BottleInput, (v: unknown) => unknown> = {
   shelf: int,
   notes: str,
   slot_width: (v) => (int(v) === 2 ? 2 : 1),
+  special: (v) => (v === true || v === 1 || v === "1" || v === "true" ? 1 : 0),
+  special_note: (v) => str(v).slice(0, 200),
   photo: (v) => path.basename(str(v)),
   more_photos: (v) => JSON.stringify(Array.isArray(v) ? v.map((p) => path.basename(str(p))).filter(Boolean).slice(0, 5) : []),
 };
@@ -140,15 +144,17 @@ function coerce(input: BottleInput): Record<string, unknown> {
   return out;
 }
 
+const SELECT_BOTTLES = "SELECT *, (SELECT MAX(poured_at) FROM pours WHERE bottle_id = bottles.id) AS last_poured_at FROM bottles";
+
 export const bottles = {
   list(): Bottle[] {
     const ratings = ratingsFor();
-    return (db.prepare("SELECT * FROM bottles ORDER BY created_at DESC, id DESC").all() as Row[]).map((r) =>
+    return (db.prepare(`${SELECT_BOTTLES} ORDER BY created_at DESC, id DESC`).all() as Row[]).map((r) =>
       toBottle(r, ratings.get(r.id as number)),
     );
   },
   get(id: number): Bottle | null {
-    const r = db.prepare("SELECT * FROM bottles WHERE id = ?").get(id) as Row | undefined;
+    const r = db.prepare(`${SELECT_BOTTLES} WHERE id = ?`).get(id) as Row | undefined;
     return r ? toBottle(r, ratingsFor(id).get(id)) : null;
   },
   create(input: BottleInput, userId: number | null = null): Bottle {

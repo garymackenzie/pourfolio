@@ -210,7 +210,40 @@ const SORTS: Record<Sort, (a: Bottle, b: Bottle) => number> = {
   vintage: (a, b) => (a.vintage ?? 9999) - (b.vintage ?? 9999),
 };
 
-function Cellar({ state, bottles, locations, placements }: Shared) {
+const TO_RATE_DAYS = 14;
+const skipped = {
+  key: "pourfolio.rate-later",
+  get: (): string[] => JSON.parse(localStorage.getItem("pourfolio.rate-later") || "[]"),
+  add: (k: string) => localStorage.setItem("pourfolio.rate-later", JSON.stringify([...skipped.get(), k].slice(-200))),
+};
+
+/** Bottles opened lately that this person has not rated yet. */
+function ToRate({ bottles, me, refresh }: Pick<Shared, "bottles" | "me" | "refresh">) {
+  const [, redraw] = useState(0);
+  const since = Date.now() - TO_RATE_DAYS * 86_400_000;
+  const gone = skipped.get();
+  const waiting = bottles
+    .filter((b) => b.last_poured_at && Date.parse(b.last_poured_at.replace(" ", "T") + "Z") > since)
+    .filter((b) => !b.ratings.some((r) => r.user_id === me.id) && !gone.includes(`${me.id}:${b.id}:${b.last_poured_at}`))
+    .sort((a, b) => (b.last_poured_at ?? "").localeCompare(a.last_poured_at ?? ""));
+  if (!waiting.length) return null;
+  return (
+    <section className="to-rate" aria-label="Opened lately, waiting for your rating">
+      <h2>Opened lately: how was it, {me.name}?</h2>
+      <ul>
+        {waiting.map((b) => (
+          <li key={b.id}>
+            <a href={`#/b/${b.id}`}>{title(b)}{b.vintage ? ` ${b.vintage}` : ""}</a>
+            <Stars value={null} onChange={(v) => v != null && api.rate(b.id, v).then(refresh)} />
+            <button className="link" onClick={() => { skipped.add(`${me.id}:${b.id}:${b.last_poured_at}`); redraw((n) => n + 1); }}>Not now</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Cellar({ state, bottles, locations, placements, me, refresh }: Shared) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("recent");
   const [q, setQ] = useState("");
@@ -259,6 +292,8 @@ function Cellar({ state, bottles, locations, placements }: Shared) {
           <a href="#/settings">Set your country and currency</a> so prices and places to re-order are local to you.
         </p>
       )}
+
+      <ToRate bottles={bottles} me={me} refresh={refresh} />
 
       {bottles.length === 0 ? (
         <div className="empty">
@@ -319,6 +354,7 @@ export function BottleCard({ b, where, why }: { b: Bottle; where: string; why?: 
           <p className="meta">
             {b.research_status === "pending" ? <span className="pill busy">Researching…</span> : <Score value={b.research?.consensus_score100} />}
             {average(b) != null && <Stars value={average(b)} />}
+            {b.special && b.quantity > 0 && <span className="pill special" title={b.special_note || "Special bottle"}>✦ Special</span>}
             {flag && <span className={`pill ${flag.tone}`}>{flag.label}</span>}
             {where && <span className="pill">{where}</span>}
             {b.quantity !== 1 && <span className="qty">×{b.quantity}</span>}
