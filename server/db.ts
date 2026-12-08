@@ -3,7 +3,7 @@ import { MIGRATIONS } from "./migrations.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fits, isSparkling } from "../shared/placement.js";
-import type { Bottle, BottleInput, Event, Location, Placement, Pour, Research, Settings, User, UserRating, Zone } from "../shared/types.js";
+import type { Bottle, BottleInput, Event, Location, Placement, Pour, Research, Settings, User, UserRating, Zone, AiUsage, AiUsageSummary } from "../shared/types.js";
 
 export const DATA_DIR = path.resolve(process.env.POURFOLIO_DATA ?? "data");
 export const PHOTO_DIR = path.join(DATA_DIR, "photos");
@@ -369,6 +369,27 @@ export const ratings = {
   },
   clear(userId: number, bottleId: number) {
     db.prepare("DELETE FROM ratings WHERE user_id = ? AND bottle_id = ?").run(userId, bottleId);
+  },
+};
+
+/** What each call to the Claude API used, so its cost can be seen and compared over time. */
+export const aiUsage = {
+  record(u: Omit<AiUsage, "id" | "at">) {
+    db.prepare(
+      `INSERT INTO ai_usage (kind, model, requests, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, searches)
+       VALUES (@kind, @model, @requests, @input_tokens, @cache_write_tokens, @cache_read_tokens, @output_tokens, @searches)`,
+    ).run(u);
+  },
+  /** Totals per kind of call over the last so-many days. */
+  summary(days = 30): AiUsageSummary[] {
+    return db
+      .prepare(
+        `SELECT kind, model, COUNT(*) AS calls, SUM(requests) AS requests, SUM(input_tokens) AS input_tokens,
+                SUM(cache_write_tokens) AS cache_write_tokens, SUM(cache_read_tokens) AS cache_read_tokens,
+                SUM(output_tokens) AS output_tokens, SUM(searches) AS searches
+         FROM ai_usage WHERE at >= datetime('now', ?) GROUP BY kind, model ORDER BY kind, model`,
+      )
+      .all(`-${Math.max(1, Math.round(days))} days`) as AiUsageSummary[];
   },
 };
 

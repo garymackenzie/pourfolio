@@ -91,4 +91,18 @@ UPDATE bottles SET slot_width = 2 WHERE lower(style) LIKE '%spark%' OR lower(sty
   `
 ALTER TABLE bottles ADD COLUMN more_photos TEXT NOT NULL DEFAULT '[]';
 `,
+  `
+CREATE TABLE ai_usage (
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  kind TEXT NOT NULL,
+  model TEXT NOT NULL,
+  requests INTEGER NOT NULL DEFAULT 1,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  searches INTEGER NOT NULL DEFAULT 0
+);
+`,
 ];

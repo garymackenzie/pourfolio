@@ -5,11 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { apiKey } from "./apikey.js";
-import { aiEnabled, askSommelier, checkKey, explain, MODEL, orderAdvice, researchBottle, scanLabels } from "./ai.js";
+import { aiEnabled, askSommelier, checkKey, estimateUsd, explain, MODEL, orderAdvice, researchBottle, scanLabels } from "./ai.js";
 import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
 import { listen, tlsStatus } from "./tls.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
-import { bottles, events, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
+import { aiUsage, bottles, events, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
 import type { AppState } from "../shared/types.js";
 
 const app = new Hono();
@@ -69,6 +69,8 @@ app.delete("/api/ai-key", (c) => {
   apiKey.clear();
   return c.json(apiKey.info());
 });
+/** What the Claude API calls of the last 30 days used, per kind of call, with an estimated cost. */
+app.get("/api/ai-usage", (c) => c.json(aiUsage.summary(30).map((u) => ({ ...u, est_usd: estimateUsd(u) }))));
 app.put("/api/settings", async (c) => c.json(settings.set(await bodyOf(c))));
 
 // ---------- Bottles ----------
@@ -217,7 +219,7 @@ app.post("/api/scan", async (c) => {
   });
   const [photo, ...more_photos] = files;
   try {
-    return c.json({ photo, more_photos, ...(await scanLabels(data)) });
+    return c.json({ photo, more_photos, ...(await scanLabels(data, settings.get().country)) });
   } catch (err) {
     // Keep the photos so the bottle can still be added by hand.
     console.error("scan failed:", err);

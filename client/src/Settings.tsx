@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type BackupStatus, type RestoreResult } from "./api";
 import type { Shared } from "./App";
+import type { AiUsageSummary } from "../../shared/types";
 import { Avatar, ErrorNote, Section } from "./ui";
 
 export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shared) {
@@ -102,6 +103,45 @@ export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shar
   );
 }
 
+const KIND_NAMES: Record<AiUsageSummary["kind"], string> = { scan: "Label scans", research: "Bottle research", sommelier: "Sommelier questions", order: "Order advice" };
+
+/** What the last 30 days of scanning and research used, so the cost is no surprise. */
+function AiUsageTable() {
+  const [rows, setRows] = useState<AiUsageSummary[] | null>(null);
+  useEffect(() => {
+    api.aiUsage().then(setRows, () => setRows([]));
+  }, []);
+  if (!rows?.length) return null;
+  const usd = (n: number | null) => (n == null ? "–" : n < 0.005 ? "<$0.01" : `$${n.toFixed(2)}`);
+  const known = rows.every((r) => r.est_usd != null);
+  const total = rows.reduce((n, r) => n + (r.est_usd ?? 0), 0);
+  return (
+    <>
+      <table className="usage">
+        <caption>Last 30 days</caption>
+        <thead>
+          <tr><th>Use</th><th>Calls</th><th>Tokens in / out</th><th>Searches</th><th>Est. cost</th><th>Each</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.kind + r.model}>
+              <td>{KIND_NAMES[r.kind] ?? r.kind}</td>
+              <td>{r.calls}</td>
+              <td>{(r.input_tokens + r.cache_write_tokens + r.cache_read_tokens).toLocaleString()} / {r.output_tokens.toLocaleString()}</td>
+              <td>{r.searches}</td>
+              <td>{usd(r.est_usd)}</td>
+              <td>{usd(r.est_usd == null ? null : r.est_usd / r.calls)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted small">
+        {known ? `About ${usd(total)} in all. ` : ""}Estimated from token counts at list prices; the Anthropic Console has the actual bill.
+      </p>
+    </>
+  );
+}
+
 /** Where the Anthropic API key is entered, checked and removed. */
 function AiKey({ state, refresh }: { state: Shared["state"]; refresh: () => Promise<void> }) {
   const [key, setKey] = useState("");
@@ -156,6 +196,7 @@ function AiKey({ state, refresh }: { state: Shared["state"]; refresh: () => Prom
       </form>
       {note && <p className="muted small">{note}</p>}
       <ErrorNote>{error}</ErrorNote>
+      {source !== "none" && <AiUsageTable />}
       {source === "settings" && (
         <div className="actions">
           <button className="btn" disabled={busy} onClick={() => confirm("Remove the saved API key?") && act(async () => (await api.removeAiKey(), "Key removed."))}>
