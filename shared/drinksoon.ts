@@ -2,7 +2,7 @@
 // Pure functions, shared by the web app (the drink-soon view and the line on the Cellar page) and the tests.
 import type { Bottle } from "./types.js";
 
-type BottleLike = Pick<Bottle, "quantity"> & { research: Pick<NonNullable<Bottle["research"]>, "drink_from" | "drink_until"> | null };
+type BottleLike = Pick<Bottle, "quantity"> & { category?: Bottle["category"] } & { research: Pick<NonNullable<Bottle["research"]>, "drink_from" | "drink_until"> | null };
 
 export interface DrinkSoon<T> {
   /** The window closed before this year. Longest overdue first. */
@@ -26,7 +26,8 @@ export function drinkSoon<T extends BottleLike>(bottles: T[], year: number): Dri
     if (b.quantity <= 0) continue;
     const until = b.research?.drink_until ?? null;
     if (until == null) {
-      if (b.research?.drink_from == null) out.noWindow.push(b);
+      // Spirits do not have a drinking window, so they are not missing one.
+      if (b.research?.drink_from == null && b.category !== "spirit") out.noWindow.push(b);
     } else if (until < year) out.past.push(b);
     else if (until === year) out.thisYear.push(b);
     else if (until === year + 1) out.nextYear.push(b);

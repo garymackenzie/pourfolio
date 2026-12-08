@@ -79,7 +79,8 @@ test("category, style and country are worked out from the category tags", () => 
   assert.deepEqual(draftFromProduct(rioja).draft, { category: "wine", name: "Rioja Reserva", producer: "Campo Viejo", style: "Red", country: "Spain", abv: 13.5, volume_ml: 750 });
   const of = (...tags: string[]) => draftFromProduct({ product_name: "x", categories_tags: tags }).draft;
   assert.equal(of("en:alcoholic-beverages", "en:ciders").category, "cider");
-  assert.equal(of("en:alcoholic-beverages", "en:spirits", "en:whiskies").category, "other");
+  assert.equal(of("en:alcoholic-beverages", "en:spirits", "en:whiskies").category, "spirit");
+  assert.equal(of("en:alcoholic-beverages", "en:sakes").category, "other");
   assert.equal(of().category, "other");
   assert.equal(of("en:wines", "en:sparkling-wines", "en:rose-wines").style, "Sparkling");
   assert.equal(of("en:wines", "en:sparkling-wines", "en:champagnes", "en:wines-from-france").style, "Champagne");

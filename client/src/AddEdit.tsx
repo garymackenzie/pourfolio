@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { BarcodeLookup, Bottle, BottleInput, Category, FieldSource, Location, ScanField, ScanResult } from "../../shared/types";
+import { CATEGORIES, type BarcodeLookup, type Bottle, type BottleInput, type FieldSource, type Location, type ScanField, type ScanResult } from "../../shared/types";
 import { api, photoToJpeg } from "./api";
 import { readBarcode } from "./barcode";
 import type { Shared } from "./App";
@@ -94,7 +94,8 @@ function BottleForm({
     }
   };
   const loc = locations.find((l) => l.id === Number(d.location_id));
-  const grapes = d.category === "beer" ? "Hops / malts" : d.category === "cider" ? "Apples" : "Grapes";
+  const spirit = d.category === "spirit";
+  const grapes = d.category === "beer" ? "Hops / malts" : d.category === "cider" ? "Apples" : spirit ? "Grain or botanicals" : "Grapes";
 
   return (
     <>
@@ -115,7 +116,7 @@ function BottleForm({
         </p>
       )}
       <div className="segmented" role="radiogroup" aria-label="Category">
-        {(["wine", "beer", "cider", "other"] as Category[]).map((c) => (
+        {CATEGORIES.map((c) => (
           <button key={c} type="button" role="radio" aria-checked={d.category === c} className={d.category === c ? "on" : ""} onClick={() => set("category", c)}>
             {c}
           </button>
@@ -123,11 +124,19 @@ function BottleForm({
       </div>
 
       {text("name", "Name", { required: true, placeholder: d.category === "wine" ? "e.g. Les Clos Chablis Grand Cru" : "" })}
-      {text("producer", d.category === "beer" ? "Brewery" : d.category === "cider" ? "Cidery" : "Producer")}
+      {text("producer", d.category === "beer" ? "Brewery" : d.category === "cider" ? "Cidery" : spirit ? "Distillery or maker" : "Producer")}
       <div className="cols">
-        {text("vintage", "Vintage", { type: "number", inputMode: "numeric", min: 1800, max: 2100, placeholder: "NV" })}
-        {text("style", "Style", { placeholder: d.category === "wine" ? "Red, White, Rosé…" : d.category === "beer" ? "IPA, Stout…" : "" })}
+        {spirit
+          ? text("age_years", "Age (years)", { type: "number", inputMode: "numeric", min: 1, max: 100, placeholder: "No age statement" })
+          : text("vintage", "Vintage", { type: "number", inputMode: "numeric", min: 1800, max: 2100, placeholder: "NV" })}
+        {text("style", spirit ? "Type" : "Style", { placeholder: d.category === "wine" ? "Red, White, Rosé…" : d.category === "beer" ? "IPA, Stout…" : spirit ? "Single malt Scotch, London dry gin…" : "" })}
       </div>
+      {spirit && (
+        <div className="cols">
+          {text("cask", "Cask or finish", { maxLength: 200, placeholder: "e.g. Oloroso sherry cask" })}
+          {text("vintage", "Distilled or vintage year", { type: "number", inputMode: "numeric", min: 1800, max: 2100, placeholder: "If stated" })}
+        </div>
+      )}
       {twin && (
         <p className="muted small" role="status">
           You already have this: <a className="link" href={`#/b/${twin.id}`}>{fullTitle(twin)}</a>, {inStock(twin)}.
@@ -149,6 +158,7 @@ function BottleForm({
           Tried elsewhere: record and rate it without adding to stock
         </label>
       )}
+      {!spirit && (
       <label className="check">
         <input
           type="checkbox"
@@ -157,6 +167,7 @@ function BottleForm({
         />
         Wide bottle (Champagne shape): takes two slots in a rack
       </label>
+      )}
 
       {!tried && (
         <>

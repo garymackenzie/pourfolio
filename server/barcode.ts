@@ -41,6 +41,7 @@ function categoryOf(words: string[]): Category {
   // Not "ales": ginger ale is no beer, and every real ale is also filed under beers.
   if (has(/\bbeers?\b/)) return "beer";
   if (has(/\b(wines?|champagnes?)\b/)) return "wine";
+  if (has(/\b(spirits?|whisk(?:y|ies|ey|eys)|gins?|rums?|vodkas?|tequilas?|mezcals?|brand(?:y|ies)|cognacs?|armagnacs?|liqueurs?|eaux? de vie)\b/)) return "spirit";
   return "other";
 }
 

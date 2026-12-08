@@ -18,7 +18,7 @@ export function daysOpen(pouredAtUtc: string, now = new Date()): number {
  */
 export function keepsDays(b: Pick<Bottle, "category" | "style">): number | null {
   const s = b.style.toLowerCase();
-  if (b.category === "other" || /fortified|port|sherry|madeira|marsala/.test(s)) return null;
+  if (b.category === "other" || b.category === "spirit" || /fortified|port|sherry|madeira|marsala/.test(s)) return null;
   return isSparkling(s) ? 1 : 3;
 }
 

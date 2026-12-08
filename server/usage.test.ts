@@ -9,8 +9,8 @@ import { after, test } from "node:test";
 const requests: { tools: { name: string; user_location?: { country: string } }[] }[] = [];
 const details = {
   category: "wine", name: "Chablis", producer: "Domaine Test", vintage: 2022, style: "White", varietals: ["Chardonnay"],
-  region: "Chablis", country: "France", abv: 12.5, volume_ml: 750,
-  sources: { name: "label", producer: "label", vintage: "label", style: "lookup", varietals: "lookup", region: "label", country: "lookup", abv: "label", volume_ml: "label" },
+  region: "Chablis", country: "France", abv: 12.5, volume_ml: 750, age_years: null, cask: "",
+  sources: { name: "label", producer: "label", vintage: "label", style: "lookup", varietals: "lookup", region: "label", country: "lookup", abv: "label", volume_ml: "label", age_years: "blank", cask: "blank" },
   confidence: "high", unsure: "",
 };
 const fake = http.createServer((req, res) => {

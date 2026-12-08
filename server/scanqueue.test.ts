@@ -24,8 +24,8 @@ const fake = http.createServer((req, res) => {
     res.end(JSON.stringify({
       id: "msg_test", type: "message", role: "assistant", model: "claude-sonnet-5-5", stop_reason: "tool_use", stop_sequence: null,
       content: [{ type: "tool_use", id: "toolu_test", name: "save_details", input: {
-        category: "beer", name: "Jaipur", producer: "Thornbridge", vintage: null, style: "IPA", varietals: [], region: "", country: "England", abv: 5.9, volume_ml: 330,
-        sources: { name: "label", producer: "label", vintage: "blank", style: "label", varietals: "blank", region: "blank", country: "lookup", abv: "label", volume_ml: "label" },
+        category: "beer", name: "Jaipur", producer: "Thornbridge", vintage: null, style: "IPA", varietals: [], region: "", country: "England", abv: 5.9, volume_ml: 330, age_years: null, cask: "",
+        sources: { name: "label", producer: "label", vintage: "blank", style: "label", varietals: "blank", region: "blank", country: "lookup", abv: "label", volume_ml: "label", age_years: "blank", cask: "blank" },
         confidence: "high", unsure: "",
       } }],
       usage: { input_tokens: 2000, output_tokens: 300 },

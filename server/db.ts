@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fits, isSparkling } from "../shared/placement.js";
 import type { Bottle, BottleInput, Event, Location, Placement, Pour, Research, Settings, User, UserRating, Zone, AiUsage, AiUsageSummary, Scan, WishlistInput, WishlistItem } from "../shared/types.js";
+import { CATEGORIES, type Category } from "../shared/types.js";
 
 export const DATA_DIR = path.resolve(process.env.POURFOLIO_DATA ?? "data");
 export const PHOTO_DIR = path.join(DATA_DIR, "photos");
@@ -110,7 +111,7 @@ const int = (v: unknown) => {
   return n == null ? null : Math.round(n);
 };
 const WRITABLE: Record<keyof BottleInput, (v: unknown) => unknown> = {
-  category: (v) => (["wine", "beer", "cider", "other"].includes(v as string) ? v : "wine"),
+  category: (v) => (CATEGORIES.includes(v as Category) ? v : "wine"),
   name: str,
   producer: str,
   vintage: int,
@@ -120,6 +121,11 @@ const WRITABLE: Record<keyof BottleInput, (v: unknown) => unknown> = {
   country: str,
   abv: num,
   volume_ml: int,
+  age_years: (v) => {
+    const n = int(v);
+    return n != null && n > 0 && n <= 100 ? n : null;
+  },
+  cask: (v) => str(v).slice(0, 200),
   quantity: (v) => Math.max(0, int(v) ?? 1),
   price_paid: num,
   currency: (v) => str(v).toUpperCase(),
@@ -493,7 +499,7 @@ function cleanWish(input: WishlistInput): Record<string, string> {
   for (const key of Object.keys(WISH_FIELDS) as (keyof WishlistInput)[]) {
     if (key in input) out[key] = str(input[key]).slice(0, WISH_FIELDS[key]);
   }
-  if ("category" in out && !["wine", "beer", "cider", "other"].includes(out.category!)) out.category = "";
+  if ("category" in out && !CATEGORIES.includes(out.category as Category)) out.category = "";
   if ("photo" in out) out.photo = path.basename(out.photo!);
   return out;
 }

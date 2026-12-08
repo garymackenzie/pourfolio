@@ -298,6 +298,7 @@ function Cellar({ state, bottles, locations, placements, wishlist, open, users, 
     ["wine", "Wine", count("wine")],
     ["beer", "Beer", count("beer")],
     ["cider", "Cider", count("cider")],
+    ["spirit", "Spirits", count("spirit")],
     ["other", "Other", count("other")],
   ];
 
@@ -382,7 +383,7 @@ export function BottleCard({ b, where, why, window }: { b: Bottle; where: string
         <Thumb b={b} />
         <div className="card-body">
           <h3>{title(b)}</h3>
-          <p className="muted sub">{[b.vintage, b.style, b.region || b.country].filter(Boolean).join(" · ")}</p>
+          <p className="muted sub">{[b.vintage, b.age_years && `${b.age_years} years`, b.style, b.region || b.country].filter(Boolean).join(" · ")}</p>
           {why && <p className="why">{why}</p>}
           <p className="meta">
             {b.research_status === "pending" ? <span className="pill busy">Researching…</span> : <Score value={b.research?.consensus_score100} />}
