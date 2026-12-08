@@ -6,8 +6,8 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { aiEnabled, askSommelier, explain, MODEL, researchBottle, scanLabel } from "./ai.js";
-import { bottles, locations, PHOTO_DIR, settings } from "./db.js";
+import { aiEnabled, askSommelier, explain, MODEL, orderAdvice, researchBottle, scanLabel } from "./ai.js";
+import { bottles, events, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
 import type { AppState } from "../shared/types.js";
 
 const app = new Hono();
@@ -24,6 +24,13 @@ app.onError((err, c) => {
 const NO_AI = "Scanning and research need an Anthropic API key. Set ANTHROPIC_API_KEY on the server and restart.";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const bodyOf = async (c: { req: { json: () => Promise<unknown> } }) => ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, any>;
+/** The profile the request was made as, sent by the web app with every call. */
+const who = (c: { req: { header: (k: string) => string | undefined } }): number | null => {
+  const id = Number(c.req.header("X-Pourfolio-User"));
+  return Number.isInteger(id) && users.get(id) ? id : null;
+};
+const describeSlot = (p: { location_id: number; shelf: number; slot: number }) =>
+  `${locations.get(p.location_id)?.name ?? "somewhere"}, shelf ${p.shelf} slot ${p.slot}`;
 const idOf = (c: { req: { param: (k: string) => string } }) => Number(c.req.param("id"));
 
 function startResearch(id: number) {
@@ -51,29 +58,40 @@ app.post("/api/bottles", async (c) => {
   const body = await bodyOf(c);
   let created;
   try {
-    created = bottles.create(body);
+    created = bottles.create(body, who(c));
   } catch (err) {
     return c.json({ error: explain(err) }, 400);
   }
+  events.log(who(c), "added", created, created.quantity > 0 ? `${created.quantity} to stock` : "as tried elsewhere");
   if (aiEnabled() && body.research !== false) startResearch(created.id);
   return c.json(bottles.get(created.id), 201);
 });
 
 app.get("/api/bottles/:id", (c) => {
   const b = bottles.get(idOf(c));
-  return b ? c.json({ bottle: b, pours: bottles.pours(b.id) }) : c.json({ error: "No such bottle." }, 404);
+  return b ? c.json({ bottle: b, events: events.list(b.id) }) : c.json({ error: "No such bottle." }, 404);
 });
 
 app.put("/api/bottles/:id", async (c) => {
   try {
+    const before = bottles.get(idOf(c));
     const b = bottles.update(idOf(c), await bodyOf(c));
-    return b ? c.json(b) : c.json({ error: "No such bottle." }, 404);
+    if (!b || !before) return c.json({ error: "No such bottle." }, 404);
+    if (b.quantity > before.quantity) events.log(who(c), "restocked", b, `${before.quantity} to ${b.quantity}`);
+    else if (b.quantity < before.quantity) events.log(who(c), "edited", b, `stock corrected from ${before.quantity} to ${b.quantity}`);
+    if (b.location_id !== before.location_id || b.shelf !== before.shelf) {
+      const l = b.location_id == null ? null : locations.get(b.location_id);
+      events.log(who(c), "moved", b, l ? `to ${l.name}${b.shelf ? `, shelf ${b.shelf}` : ""}` : "to nowhere in particular");
+    }
+    return c.json(b);
   } catch (err) {
     return c.json({ error: explain(err) }, 400);
   }
 });
 
 app.delete("/api/bottles/:id", (c) => {
+  const doomed = bottles.get(idOf(c));
+  if (doomed) events.log(who(c), "removed", doomed, "deleted the record");
   const photo = bottles.remove(idOf(c));
   if (photo) fs.rm(path.join(PHOTO_DIR, path.basename(photo)), { force: true }, () => {});
   return c.json({ ok: true });
@@ -87,11 +105,70 @@ app.post("/api/bottles/:id/research", (c) => {
   return c.json(bottles.get(id));
 });
 
+const stars = (v: unknown) => (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 5 ? (v as number) : null);
+
 app.post("/api/bottles/:id/pour", async (c) => {
   const body = await bodyOf(c);
-  const rating = Number.isInteger(body.rating) && body.rating >= 1 && body.rating <= 5 ? body.rating : null;
-  const b = bottles.pour(idOf(c), rating, String(body.note ?? "").trim());
-  return b ? c.json({ bottle: b, pours: bottles.pours(b.id) }) : c.json({ error: "No such bottle." }, 404);
+  const rating = stars(body.rating);
+  const note = String(body.note ?? "").trim();
+  const before = bottles.get(idOf(c));
+  if (!before) return c.json({ error: "No such bottle." }, 404);
+  if (before.quantity < 1) return c.json({ error: "There are none left to pour." }, 400);
+  const b = bottles.pour(before.id, who(c), rating, note, Number.isInteger(body.placement_id) ? body.placement_id : undefined)!;
+  events.log(who(c), "poured", b, [rating && `${rating}★`, note, `${b.quantity} left`].filter(Boolean).join(" · "));
+  return c.json(b);
+});
+
+/** Set or clear the current profile's rating of a bottle. */
+app.put("/api/bottles/:id/rating", async (c) => {
+  const user = who(c);
+  const b = bottles.get(idOf(c));
+  if (!b) return c.json({ error: "No such bottle." }, 404);
+  if (user == null) return c.json({ error: "Choose who you are first." }, 400);
+  const body = await bodyOf(c);
+  const rating = stars(body.rating);
+  const note = String(body.note ?? "").trim();
+  if (rating == null) ratings.clear(user, b.id);
+  else {
+    ratings.set(user, b.id, rating, note);
+    events.log(user, "rated", b, [`${rating}★`, note].filter(Boolean).join(" · "));
+  }
+  return c.json(bottles.get(b.id));
+});
+
+// ---------- People & history ----------
+
+app.get("/api/users", (c) => c.json(users.list()));
+app.post("/api/users", async (c) => {
+  try {
+    return c.json(users.create((await bodyOf(c)).name), 201);
+  } catch (err) {
+    return c.json({ error: explain(err) }, 400);
+  }
+});
+app.get("/api/events", (c) => c.json(events.list(undefined, 200)));
+
+// ---------- Slots ----------
+
+app.get("/api/placements", (c) => c.json(placements.list()));
+app.post("/api/placements", async (c) => {
+  const body = await bodyOf(c);
+  try {
+    const moving = Number.isInteger(body.id);
+    const p = placements.put({ id: moving ? body.id : undefined, bottle_id: Number(body.bottle_id), location_id: Number(body.location_id), shelf: Number(body.shelf), slot: Number(body.slot) });
+    const b = bottles.get(p.bottle_id);
+    // The first slot a bottle is given also becomes its home location.
+    if (b && b.location_id == null) bottles.update(b.id, { location_id: p.location_id });
+    events.log(who(c), "moved", b, `to ${describeSlot(p)}`);
+    return c.json(p, moving ? 200 : 201);
+  } catch (err) {
+    return c.json({ error: explain(err) }, 400);
+  }
+});
+app.delete("/api/placements/:id", (c) => {
+  const p = placements.remove(idOf(c));
+  if (p) events.log(who(c), "moved", bottles.get(p.bottle_id), `out of ${describeSlot(p)}`);
+  return c.json({ ok: true });
 });
 
 // ---------- Scan ----------
@@ -158,11 +235,14 @@ app.delete("/api/locations/:id", (c) => {
 
 app.post("/api/sommelier", async (c) => {
   if (!aiEnabled()) return c.json({ error: NO_AI }, 503);
-  const question = String((await bodyOf(c)).question ?? "").trim();
+  const body = await bodyOf(c);
+  const question = String(body.question ?? "").trim();
   if (!question) return c.json({ error: "Ask a question first." }, 400);
+  const forIds: number[] = Array.isArray(body.for) ? body.for.map(Number) : [];
+  if (body.mode === "order") return c.json(await orderAdvice(question, bottles.list(), users.list(), forIds, settings.get()));
   const stock = bottles.list().filter((b) => b.quantity > 0);
   if (!stock.length) return c.json({ error: "There is nothing in stock to choose from yet." }, 400);
-  return c.json(await askSommelier(question, stock));
+  return c.json(await askSommelier(question, stock, users.list(), forIds));
 });
 
 // ---------- Export ----------
@@ -173,8 +253,11 @@ app.get("/api/export", (c) => {
   return c.json({
     exported_at: new Date().toISOString(),
     settings: settings.get(),
+    users: users.list(),
     locations: locations.list(),
-    bottles: all.map((b) => ({ ...b, pours: bottles.pours(b.id) })),
+    placements: placements.list(),
+    events: events.list(undefined, 100000),
+    bottles: all,
   });
 });
 

@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat, betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import type { Bottle, Research, ScanResult, Settings, SommelierAnswer } from "../shared/types.js";
+import type { Bottle, OrderAnswer, Research, ScanResult, Settings, SommelierAnswer, User } from "../shared/types.js";
 
 export const MODEL = process.env.POURFOLIO_MODEL ?? "claude-opus-5-5";
 export const aiEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
@@ -90,6 +90,7 @@ const ResearchSchema = z.object({
   pairing_summary: z.string().describe("One or two sentences on why it suits the foods below"),
   pairings: z.array(z.string()).describe("4 to 8 specific dishes or foods"),
   serving: z.string().describe("Serving temperature, glass, and whether to decant or let it warm"),
+  serve_temp_c: z.number().nullable().describe("Ideal serving temperature in Celsius as a single number, used to choose a fridge zone"),
   drink_from: z.number().int().nullable().describe("First year of the drinking window, null if not applicable"),
   drink_until: z.number().int().nullable(),
   drink_window_note: z.string().describe('E.g. "Drink now; will hold to 2030" or "Best fresh, within 3 months of canning"'),
@@ -110,7 +111,7 @@ The owner reads this on their phone while deciding what to open and whether to b
 
 Ratings are the part that must be exact. Record only scores you actually saw in search results, with the URL of the page, in the form the source published them. Prefer scores for the owner's vintage; when you can only find another vintage or a non-vintage aggregate, say so in the note. If you find no ratings, return an empty list and a null consensus rather than estimating: an invented score would be worse than none.
 
-For re-ordering, look for retailers that ship to the owner's country and list this exact product, and give direct product page URLs. If it appears to be sold out or unavailable there, say so in price_note.
+For re-ordering, look for retailers that ship to the owner's country and list this exact product, and give direct product page URLs. If the owner names favourite shops, check those first and list them first when they stock it; other retailers are still welcome after them. If it appears to be sold out or unavailable, say so in price_note.
 
 Tasting notes, pairings, serving advice and background can draw on your own knowledge where search adds nothing. Write plainly, for a curious drinker rather than a trade buyer.
 
@@ -145,10 +146,13 @@ export async function researchBottle(b: Bottle, s: Settings): Promise<Research> 
   });
 
   const owner = [
+    s.shops ? `Their favourite shops: ${s.shops}.` : "",
     s.country ? `The owner lives in ${s.country}.` : "The owner's country is not set; prefer large international retailers.",
     s.currency ? `Give prices in ${s.currency}.` : "Give prices in the currency of the listings you find.",
     `Today is ${new Date().toISOString().slice(0, 10)}.`,
-  ].join(" ");
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const final = await client().beta.messages.toolRunner({
     model: MODEL,
@@ -168,6 +172,17 @@ export async function researchBottle(b: Bottle, s: Settings): Promise<Research> 
 
 // ---------- Sommelier ----------
 
+/** The household's ratings of a bottle, by name, for the model to read. */
+function ratingsByName(b: Bottle, users: User[]) {
+  return b.ratings.map((r) => ({ who: users.find((u) => u.id === r.user_id)?.name ?? "someone", stars: r.rating, note: r.note }));
+}
+
+function audience(users: User[], forIds: number[]): string {
+  const names = users.filter((u) => forIds.includes(u.id)).map((u) => u.name);
+  if (!names.length || names.length === users.length) return users.length > 1 ? "This is for the whole household; weigh everyone's ratings." : "";
+  return `This is for ${names.join(" and ")}. Weigh their ratings above anyone else's.`;
+}
+
 const SommelierSchema = z.object({
   answer: z.string().describe("A short, direct answer in plain prose, 2 to 5 sentences"),
   picks: z.array(z.object({ bottle_id: z.number().int(), why: z.string().describe("One sentence") })),
@@ -175,9 +190,9 @@ const SommelierSchema = z.object({
 
 const SOMMELIER_SYSTEM = `You are the sommelier for one household's cellar of wine, beer and cider. You are given the bottles currently in stock as JSON and a question, usually about what to open for a meal, an occasion or a mood.
 
-Recommend from what is in stock: up to three picks, best first, each identified by its bottle id. Take drinking windows into account, and favour bottles that should be drunk soon over ones that will improve with time when both suit. If nothing in stock fits well, say so honestly and name the closest option, and in the answer say what kind of bottle would be worth buying for this.`;
+Recommend from what is in stock: up to three picks, best first, each identified by its bottle id. Take drinking windows into account, and favour bottles that should be drunk soon over ones that will improve with time when both suit. The household's own star ratings (1 to 5) say what they like; where people in the household disagree about a bottle, say so. If nothing in stock fits well, say so honestly and name the closest option, and in the answer say what kind of bottle would be worth buying for this.`;
 
-export async function askSommelier(question: string, stock: Bottle[]): Promise<SommelierAnswer> {
+export async function askSommelier(question: string, stock: Bottle[], users: User[], forIds: number[]): Promise<SommelierAnswer> {
   const inventory = stock.map((b) => ({
     id: b.id,
     category: b.category,
@@ -186,7 +201,7 @@ export async function askSommelier(question: string, stock: Bottle[]): Promise<S
     varietals: b.varietals,
     region: [b.region, b.country].filter(Boolean).join(", "),
     quantity: b.quantity,
-    my_rating: b.my_rating,
+    household_ratings: ratingsByName(b, users),
     score: b.research?.consensus_score100 ?? null,
     tasting: b.research?.tasting_notes ?? "",
     pairs_with: b.research?.pairings ?? [],
@@ -202,11 +217,95 @@ export async function askSommelier(question: string, stock: Bottle[]): Promise<S
     messages: [
       {
         role: "user",
-        content: `In stock (today is ${new Date().toISOString().slice(0, 10)}):\n${JSON.stringify(inventory)}\n\nQuestion: ${question}`,
+        content: `In stock (today is ${new Date().toISOString().slice(0, 10)}):\n${JSON.stringify(inventory)}\n\n${audience(users, forIds)}\n\nQuestion: ${question}`,
       },
     ],
   });
   if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("The sommelier could not answer that.");
   const ids = new Set(stock.map((b) => b.id));
   return { answer: res.parsed_output.answer, picks: res.parsed_output.picks.filter((p) => ids.has(p.bottle_id)) };
+}
+
+// ---------- What should I order? ----------
+
+const OrderSchema = z.object({
+  answer: z.string().describe("Two to four sentences: what to order for this and why it suits them"),
+  taste: z.string().describe("One or two sentences on what this household's ratings say they like, or that there is too little to go on"),
+  had_before: z.array(z.object({ bottle_id: z.number().int(), why: z.string().describe("One sentence, mentioning how they rated it") })),
+  new_picks: z.array(
+    z.object({
+      name: z.string(),
+      producer: z.string(),
+      vintage: z.string().describe("Year, NV, or empty"),
+      style: z.string(),
+      why: z.string().describe("One or two sentences tying it to the dish and to what they have liked"),
+      retailer: z.string().describe("Shop where you saw it listed"),
+      url: z.string().describe("Direct product page URL from your search results"),
+      price: z.string().describe("As listed"),
+    }),
+  ),
+});
+
+const ORDER_SYSTEM = `You advise one household on what wine, beer or cider to buy for a meal, occasion or mood. You are given every bottle they have recorded, in stock or finished, with each person's star ratings (1 to 5) and notes, then a question. Use web search to find what they can actually order, then file your advice by calling save_advice exactly once.
+
+Give two kinds of recommendation:
+
+had_before: bottles from their own record that suit the question and that they rated 4 or 5, best first, by bottle id. These are the safest advice you can give, so look here first. Leave out anything they rated 3 or below. Up to three.
+
+new_picks: up to four bottles they have not recorded, chosen to suit the question and to match their taste. Work their taste out from the ratings: which styles, grapes, regions, producers and price range score well with them, and what they marked down. Every new pick must be something you saw listed for sale in your search results, with its product page URL and listed price. Do not recommend from memory alone: a bottle they cannot find is no use to them.
+
+If they name favourite shops, search those first and prefer them when they stock something suitable; fill in from other retailers that deliver to their country when they do not. Say in the answer when a pick is from a favourite shop.
+
+If they have rated very little, say so in taste and lean on what generally suits the dish.`;
+
+export async function orderAdvice(question: string, all: Bottle[], users: User[], forIds: number[], s: Settings): Promise<OrderAnswer> {
+  const filed: { advice?: z.infer<typeof OrderSchema> } = {};
+  const save = betaZodTool({
+    name: "save_advice",
+    description: "File the finished buying advice. Call once, after searching.",
+    inputSchema: OrderSchema,
+    run: (input) => {
+      filed.advice = input;
+      return "Saved.";
+    },
+  });
+  const record = all.map((b) => ({
+    id: b.id,
+    category: b.category,
+    name: [b.producer, b.name, b.vintage].filter(Boolean).join(" "),
+    style: b.style,
+    varietals: b.varietals,
+    region: [b.region, b.country].filter(Boolean).join(", "),
+    in_stock: b.quantity,
+    paid: b.price_paid != null ? `${b.price_paid} ${b.currency}` : null,
+    bought_from: b.purchased_from,
+    household_ratings: ratingsByName(b, users),
+    pairs_with: b.research?.pairings ?? [],
+  }));
+  const context = [
+    s.shops ? `Favourite shops: ${s.shops}.` : "",
+    s.country ? `They live in ${s.country}.` : "",
+    s.currency ? `Give prices in ${s.currency}.` : "",
+    audience(users, forIds),
+    `Today is ${new Date().toISOString().slice(0, 10)}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const final = await client().beta.messages.toolRunner({
+    model: MODEL,
+    max_tokens: 16000,
+    max_iterations: 8,
+    ...FALLBACK,
+    system: ORDER_SYSTEM,
+    output_config: { effort: "medium" },
+    tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 8 }, save],
+    messages: [{ role: "user", content: `Their record:\n${JSON.stringify(record)}\n\n${context}\n\nQuestion: ${question}` }],
+  });
+  if (!filed.advice) {
+    if (final.stop_reason === "refusal") throw new Error("The model declined to answer that.");
+    throw new Error("The search finished without any advice. Try again.");
+  }
+  const rated = new Set(all.filter((b) => b.ratings.length).map((b) => b.id));
+  return { ...filed.advice, had_before: filed.advice.had_before.filter((p) => rated.has(p.bottle_id)) };
 }

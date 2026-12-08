@@ -1,4 +1,4 @@
-import type { AppState, Bottle, BottleInput, Location, Pour, ScanResult, Settings, SommelierAnswer } from "../../shared/types";
+import type { AppState, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, ScanResult, Settings, SommelierAnswer, User } from "../../shared/types";
 
 export class ApiError extends Error {
   constructor(message: string, public data: Record<string, unknown> = {}) {
@@ -6,12 +6,18 @@ export class ApiError extends Error {
   }
 }
 
+/** Which profile this device is acting as. Remembered per device, sent with every request. */
+export const me = {
+  get: () => Number(localStorage.getItem("pourfolio.user")) || null,
+  set: (id: number) => localStorage.setItem("pourfolio.user", String(id)),
+};
+
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
       method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), "X-Pourfolio-User": String(me.get() ?? "") },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -26,20 +32,28 @@ export const api = {
   state: () => call<AppState>("GET", "/api/state"),
   saveSettings: (s: Partial<Settings>) => call<Settings>("PUT", "/api/settings", s),
   bottles: () => call<Bottle[]>("GET", "/api/bottles"),
-  bottle: (id: number) => call<{ bottle: Bottle; pours: Pour[] }>("GET", `/api/bottles/${id}`),
+  bottle: (id: number) => call<{ bottle: Bottle; events: Event[] }>("GET", `/api/bottles/${id}`),
   createBottle: (b: BottleInput) => call<Bottle>("POST", "/api/bottles", b),
   updateBottle: (id: number, b: BottleInput) => call<Bottle>("PUT", `/api/bottles/${id}`, b),
   deleteBottle: (id: number) => call<{ ok: true }>("DELETE", `/api/bottles/${id}`),
   research: (id: number) => call<Bottle>("POST", `/api/bottles/${id}/research`),
-  pour: (id: number, rating: number | null, note: string) =>
-    call<{ bottle: Bottle; pours: Pour[] }>("POST", `/api/bottles/${id}/pour`, { rating, note }),
+  pour: (id: number, rating: number | null, note: string, placement_id?: number) =>
+    call<Bottle>("POST", `/api/bottles/${id}/pour`, { rating, note, placement_id }),
+  rate: (id: number, rating: number | null, note = "") => call<Bottle>("PUT", `/api/bottles/${id}/rating`, { rating, note }),
+  users: () => call<User[]>("GET", "/api/users"),
+  createUser: (name: string) => call<User>("POST", "/api/users", { name }),
+  events: () => call<Event[]>("GET", "/api/events"),
+  placements: () => call<Placement[]>("GET", "/api/placements"),
+  place: (p: { id?: number; bottle_id: number; location_id: number; shelf: number; slot: number }) => call<Placement>("POST", "/api/placements", p),
+  unplace: (id: number) => call<{ ok: true }>("DELETE", `/api/placements/${id}`),
   scan: (image: string) => call<ScanResult>("POST", "/api/scan", { image }),
   uploadPhoto: (image: string) => call<{ photo: string }>("POST", "/api/photos", { image }),
   locations: () => call<Location[]>("GET", "/api/locations"),
   createLocation: (l: Partial<Location>) => call<Location>("POST", "/api/locations", l),
   updateLocation: (id: number, l: Partial<Location>) => call<Location>("PUT", `/api/locations/${id}`, l),
   deleteLocation: (id: number) => call<{ ok: true }>("DELETE", `/api/locations/${id}`),
-  ask: (question: string) => call<SommelierAnswer>("POST", "/api/sommelier", { question }),
+  ask: (question: string, forIds: number[]) => call<SommelierAnswer>("POST", "/api/sommelier", { question, for: forIds }),
+  order: (question: string, forIds: number[]) => call<OrderAnswer>("POST", "/api/sommelier", { question, for: forIds, mode: "order" }),
 };
 
 /** Downscale a camera photo to a JPEG data URL that is quick to upload and plenty for label reading. */

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Bottle, Location } from "../../shared/types";
+import type { Bottle, Location, Placement, User } from "../../shared/types";
 
 export const go = (path: string) => {
   location.hash = path;
@@ -57,10 +57,39 @@ export function Thumb({ b, className = "" }: { b: Bottle; className?: string }) 
 export const title = (b: Pick<Bottle, "name" | "producer">) =>
   b.producer && !b.name.toLowerCase().includes(b.producer.toLowerCase()) ? `${b.producer} ${b.name}` : b.name;
 
-export function whereLabel(b: Bottle, locations: Location[]): string {
+export function whereLabel(b: Bottle, locations: Location[], placements: Placement[] = []): string {
+  const mine = placements.filter((p) => p.bottle_id === b.id);
+  if (mine.length) {
+    const l = locations.find((x) => x.id === mine[0].location_id);
+    const spots = mine.filter((p) => p.location_id === mine[0].location_id).map((p) => `${p.shelf}-${p.slot}`);
+    return `${l?.name ?? "Slot"} · ${spots.slice(0, 3).join(", ")}${spots.length > 3 ? "…" : ""}`;
+  }
   const l = locations.find((x) => x.id === b.location_id);
   if (!l) return "";
   return b.shelf && l.shelves > 1 ? `${l.name} · shelf ${b.shelf}` : l.name;
+}
+
+/** The household's average rating of a bottle, or null if nobody has rated it. */
+export const average = (b: Bottle): number | null =>
+  b.ratings.length ? b.ratings.reduce((n, r) => n + r.rating, 0) / b.ratings.length : null;
+
+export function Avatar({ user, size = 28 }: { user: Pick<User, "name" | "colour"> | null | undefined; size?: number }) {
+  return (
+    <span className="avatar" style={{ background: user?.colour ?? "#4a3d5a", width: size, height: size, fontSize: size * 0.46 }} aria-hidden="true">
+      {user?.name.slice(0, 1).toUpperCase() ?? "?"}
+    </span>
+  );
+}
+
+/** "3 hours ago" for SQLite's UTC timestamps. */
+export function ago(sqliteUtc: string): string {
+  const then = new Date(sqliteUtc.replace(" ", "T") + "Z").getTime();
+  const mins = Math.max(0, Math.round((Date.now() - then) / 60000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60 * 24) return `${Math.round(mins / 60)} h ago`;
+  if (mins < 60 * 24 * 14) return `${Math.round(mins / 1440)} d ago`;
+  return sqliteUtc.slice(0, 10);
 }
 
 export function money(amount: number | null | undefined, currency: string): string {
@@ -95,7 +124,7 @@ export function Stars({ value, onChange }: { value: number | null; onChange?: (v
   return (
     <span className={`stars ${onChange ? "editable" : ""}`} role={onChange ? "radiogroup" : "img"} aria-label={`${value ?? 0} of 5 stars`}>
       {[1, 2, 3, 4, 5].map((n) => {
-        const on = (value ?? 0) >= n;
+        const on = Math.round(value ?? 0) >= n;
         return onChange ? (
           <button key={n} type="button" className={on ? "on" : ""} aria-label={`${n} star${n > 1 ? "s" : ""}`} onClick={() => onChange(value === n ? null : n)}>
             ★

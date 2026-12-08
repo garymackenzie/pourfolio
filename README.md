@@ -13,13 +13,20 @@ It runs as one small container with a SQLite file, and installs to your phone's 
 
 - **Scan a label** with your phone camera; check the details it read and save.
 - **Research** each bottle with web search: ratings by source, pairings, origin, serving advice,
-  drinking window, typical price and retailers in your country.
-- **Where it is**: define fridges, racks and cupboards with shelves, and see what is on each.
-- **Pour one**: take a bottle out of stock, rate it, leave a note. Finished bottles keep their
-  history and re-order links.
-- **Ask the sommelier**: "what goes with roast lamb?" answered from your own stock, favouring
-  bottles that should be drunk soon.
-- Works for wine, beer, cider and anything else in a bottle or can.
+  drinking window, typical price and retailers in your country, checking your favourite shops first.
+- **A drawing of your fridge**: say how many shelves and slots per shelf it has (and which shelves
+  differ), and see every bottle in its slot. Racks that alternate neck-in and neck-out are drawn
+  that way, and Champagne-shaped bottles take two slots.
+- **Temperature zones and suggested slots**: mark which shelves run at which temperature and
+  Pourfolio suggests where each bottle should go, and flags bottles sitting in the wrong zone.
+- **A shared cellar**: everyone has a profile with their own ratings and notes, switched with one
+  tap on a shared tablet. The history shows who added, moved, rated and poured what.
+- **Pour one**: take a bottle out of stock and free its slot, rate it, leave a note.
+- **Tried elsewhere**: record and rate something you had out, without adding it to stock.
+- **Ask the sommelier**, two ways: "what should I open?" from your stock, and "what should I
+  order?", which brings back bottles you have had and liked and searches for new ones matched to
+  your household's ratings.
+- Works for wine, beer, cider and anything else in a bottle or can, on a phone or an iPad.
 - Your data stays on your server and can be downloaded as JSON from Settings.
 
 Label scanning, research and the sommelier use the Claude API and need an Anthropic API key.
@@ -53,7 +60,10 @@ HTTP on your home network. If you expose Pourfolio beyond it, put it behind HTTP
 | `POURFOLIO_DATA` | Data folder, default `./data` (`/data` in Docker) |
 | `PORT` | Default `8080` |
 
-Set your country and currency in the app's Settings so prices and retailers are local.
+Set your country, currency and favourite shops in the app's Settings so prices and retailers are local.
+
+Profiles have no passwords: they say who did what, they do not restrict access. Use
+`POURFOLIO_PASSWORD` to keep the whole app private.
 
 Each scan is one small vision request. Each research run is one request with up to eight web
 searches, and is the main cost; it runs once when a bottle is added and again only if you ask.
@@ -71,7 +81,9 @@ The web app is on http://localhost:5173 and proxies to the API on port 8080.
 
 - `server/` Hono API, SQLite via better-sqlite3, Claude calls in `server/ai.ts`
 - `client/` React app built with Vite
-- `shared/types.ts` types used by both
+- `shared/` types, plus the slot, zone and suggestion logic used by both
+
+The database schema is versioned: add a new entry to `MIGRATIONS` in `server/db.ts` to change it.
 
 ## Licence
 

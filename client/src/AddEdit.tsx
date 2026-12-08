@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { Bottle, BottleInput, Category, Location, ScanResult } from "../../shared/types";
 import { api, ApiError, photoToJpeg } from "./api";
 import type { Shared } from "./App";
+import { isSlotted, isSparkling } from "../../shared/placement";
 import { ErrorNote, go } from "./ui";
 
 type Draft = BottleInput & { varietalsText?: string };
@@ -25,9 +26,13 @@ function BottleForm({
     category: "wine",
     quantity: 1,
     currency: defaultCurrency,
+    slot_width: isSparkling(initial.style ?? "") ? 2 : 1,
     ...initial,
     varietalsText: (initial.varietals ?? []).join(", "),
   });
+  const [widthTouched, setWidthTouched] = useState(initial.slot_width != null);
+  const isNew = !("id" in initial);
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -48,6 +53,8 @@ function BottleForm({
         setBusy(true);
         setError("");
         const { varietalsText, ...rest } = d;
+        if (!widthTouched) rest.slot_width = isSparkling(String(rest.style ?? "")) ? 2 : 1;
+        if (tried) rest.quantity = 0;
         try {
           await onSubmit({ ...rest, varietals: (varietalsText ?? "").split(",").map((s) => s.trim()).filter(Boolean) });
         } catch (err) {
@@ -78,11 +85,25 @@ function BottleForm({
       <div className="cols three">
         {text("abv", "ABV %", { type: "number", inputMode: "decimal", step: "0.1", min: 0, max: 80 })}
         {text("volume_ml", "Size (ml)", { type: "number", inputMode: "numeric", min: 0 })}
-        {text("quantity", "Quantity", { type: "number", inputMode: "numeric", min: 0, required: true })}
+        {!tried && text("quantity", "Quantity", { type: "number", inputMode: "numeric", min: 0, required: true })}
       </div>
+      {isNew && (
+        <label className="check">
+          <input type="checkbox" checked={tried} onChange={(e) => setTried(e.target.checked)} />
+          Tried elsewhere: record and rate it without adding to stock
+        </label>
+      )}
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={widthTouched ? d.slot_width === 2 : isSparkling(String(d.style ?? ""))}
+          onChange={(e) => { setWidthTouched(true); set("slot_width", e.target.checked ? 2 : 1); }}
+        />
+        Wide bottle (Champagne shape): takes two slots in a rack
+      </label>
 
-      <h3>Where it is</h3>
-      <div className="cols">
+      {!tried && <h3>Where it is</h3>}
+      <div className="cols" hidden={tried}>
         <label>
           Location
           <select value={d.location_id ?? ""} onChange={(e) => setD((x) => ({ ...x, location_id: e.target.value ? Number(e.target.value) : null, shelf: null }))}>
@@ -90,7 +111,7 @@ function BottleForm({
             {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
         </label>
-        {loc && loc.shelves > 1 && (
+        {loc && !isSlotted(loc) && loc.shelves > 1 && (
           <label>
             Shelf
             <select value={d.shelf ?? ""} onChange={(e) => set("shelf", e.target.value ? Number(e.target.value) : null)}>
@@ -100,6 +121,7 @@ function BottleForm({
           </label>
         )}
       </div>
+      {!tried && loc && isSlotted(loc) && <p className="muted small">You can pick its exact slot after saving; Pourfolio will suggest one.</p>}
 
       <h3>Buying</h3>
       <div className="cols three">
