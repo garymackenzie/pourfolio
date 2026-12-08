@@ -9,6 +9,7 @@ import { aiEnabled, askSommelier, checkKey, estimateUsd, explain, MODEL, orderAd
 import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
 import { listen, tlsStatus } from "./tls.js";
 import { checkForUpdate } from "./update.js";
+import { storageUse } from "./storage.js";
 import { enqueue, resumeScans } from "./scanqueue.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
 import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
@@ -71,6 +72,8 @@ app.delete("/api/ai-key", (c) => {
   apiKey.clear();
   return c.json(apiKey.info());
 });
+/** How much room the cellar's data takes on the server. */
+app.get("/api/storage", (c) => c.json(storageUse()));
 /** Is this the newest version? Asked of GitHub at most every ten minutes, or at once with ?fresh=1. */
 app.get("/api/update-check", async (c) => c.json(await checkForUpdate(c.req.query("fresh") === "1")));
 /** What the Claude API calls of the last 30 days used, per kind of call, with an estimated cost. */
