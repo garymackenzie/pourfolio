@@ -120,4 +120,19 @@ CREATE TABLE scans (
 ALTER TABLE bottles ADD COLUMN special INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE bottles ADD COLUMN special_note TEXT NOT NULL DEFAULT '';
 `,
+  `
+CREATE TABLE wishlist (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  producer TEXT NOT NULL DEFAULT '',
+  vintage TEXT NOT NULL DEFAULT '',
+  style TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  retailer TEXT NOT NULL DEFAULT '',
+  price TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`,
 ];

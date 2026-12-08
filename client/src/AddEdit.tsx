@@ -6,6 +6,7 @@ import type { Shared } from "./App";
 import { addTo, findMatch } from "../../shared/match";
 import { isSlotted, isSparkling } from "../../shared/placement";
 import { ErrorNote, go, title } from "./ui";
+import { bottleToWish, wishToBottle } from "./Wishlist";
 
 type Draft = BottleInput & { varietalsText?: string };
 
@@ -16,6 +17,7 @@ function BottleForm({
   defaultCurrency,
   submitLabel,
   onSubmit,
+  onWish,
   onCancel,
   existing,
   onAddTo,
@@ -27,6 +29,8 @@ function BottleForm({
   defaultCurrency: string;
   submitLabel: string;
   onSubmit: (b: BottleInput) => Promise<void>;
+  /** When given, the form also offers to put the bottle on the wishlist instead of saving it. */
+  onWish?: (b: BottleInput) => Promise<void>;
   onCancel: () => void;
   /** When adding: the bottles already recorded, so the same one is not recorded twice by accident. */
   existing?: Bottle[];
@@ -204,6 +208,12 @@ function BottleForm({
         <button className="btn primary" disabled={busy}>{busy ? "Saving…" : submitLabel}</button>
         <button className="btn" type="button" onClick={onCancel}>Cancel</button>
       </div>
+      {onWish && (
+        <p className="muted small">
+          Don't have it yet?{" "}
+          <button className="link" type="button" disabled={busy} onClick={(e) => e.currentTarget.form?.reportValidity() && save(() => onWish(entry()))}>Add it to the wishlist instead</button>
+        </p>
+      )}
     </form>
     {asking && onAddTo && (
       <DuplicateSheet
@@ -313,8 +323,10 @@ function ScanQueue({ scans, refresh }: Pick<Shared, "scans" | "refresh">) {
   );
 }
 
-export function Add({ state, bottles, locations, scans, refresh, scanId }: Shared & { scanId?: number }) {
-  const [step, setStep] = useState<"start" | "barcode" | "photos" | "sending" | "form">("start");
+export function Add({ state, bottles, locations, scans, wishlist, query, refresh, scanId }: Shared & { scanId?: number }) {
+  // "It's arrived" on the wishlist opens this form filled in from the entry, which goes once the bottle is saved.
+  const wish = wishlist.find((w) => w.id === Number(query.get("wish")));
+  const [step, setStep] = useState<"start" | "barcode" | "photos" | "sending" | "form">(wish ? "form" : "start");
   const [photos, setPhotos] = useState<string[]>([]);
   const [saved, setSaved] = useState<{ photo?: string; more_photos?: string[] }>({});
   const [sent, setSent] = useState(false);
@@ -450,6 +462,13 @@ export function Add({ state, bottles, locations, scans, refresh, scanId }: Share
             // More waiting? Back to the list. Otherwise show the bottle just saved.
             go(scans.some((s) => s.id !== scan.id) ? "/add" : `/b/${created.id}`);
           }}
+          onWish={async (b) => {
+            // The wishlist keeps words, not pictures: the label photos go with the scan.
+            await api.addWish(bottleToWish(b));
+            await api.removeScan(scan.id);
+            await refresh();
+            go("/wishlist");
+          }}
         />
         )}
       </>
@@ -561,13 +580,15 @@ export function Add({ state, bottles, locations, scans, refresh, scanId }: Share
 
   return (
     <>
-      <header className="masthead"><h1>Add a bottle</h1></header>
+      <header className="masthead"><h1>{wish ? "It's arrived" : "Add a bottle"}</h1></header>
+      {wish && <p className="note">Filled in from the wishlist. Check the details and say where it's going; saving takes it off the wishlist.</p>}
       {photos.length > 0 && (
         <div className="scan-previews">{photos.map((p, i) => <img key={i} className="scan-preview" src={p} alt={`Label photo ${i + 1}`} />)}</div>
       )}
       {found && <p className="note">Found by its barcode ({found.code}) in Open Food Facts, which anyone can edit. Have a look before saving.</p>}
       <BottleForm
         initial={{
+          ...(wish && wishToBottle(wish)),
           ...found?.draft,
           // The number is kept in the notes: bottles have no barcode of their own to put it in.
           ...(keptCode && /^\d{8,14}$/.test(keptCode) ? { notes: `Barcode ${keptCode}` } : {}),
@@ -578,15 +599,17 @@ export function Add({ state, bottles, locations, scans, refresh, scanId }: Share
         locations={locations}
         defaultCurrency={state.settings.currency}
         submitLabel={state.aiEnabled ? "Save and look it up" : "Save"}
-        onCancel={() => go("/")}
+        onCancel={() => go(wish ? "/wishlist" : "/")}
         existing={bottles}
         onAddTo={async (twin, entry) => {
           await topUp(twin, entry);
+          // It arrived as more of something already here: that still takes it off the wishlist.
+          if (wish) await api.removeWish(wish.id);
           await refresh();
           go(`/b/${twin.id}`);
         }}
         onSubmit={async (b) => {
-          const created = await api.createBottle(b);
+          const created = await api.createBottle(b, wish?.id);
           await refresh();
           go(`/b/${created.id}`);
         }}
