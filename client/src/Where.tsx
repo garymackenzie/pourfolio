@@ -190,6 +190,9 @@ export function Where({ bottles, locations, placements, query, refresh }: Shared
   });
   const [picked, setPicked] = useState<Placement | null>(() => placements.find((p) => p.id === Number(query.get("focus"))) ?? null);
 
+  // The suggestions sit below the layout, folded away until asked for; this device remembers which.
+  const [tidyOpen, setTidyOpen] = useState(() => localStorage.getItem("pourfolio.tidy-open") === "1");
+
   const slotted = locations.filter(isSlotted);
   const tip = sel ? suggest(sel.bottle, locations, placements, bottles, sel.moving?.id) : null;
   // Bottles waiting for a slot: unplaced, and not living somewhere that is only tracked by shelf.
@@ -283,27 +286,6 @@ export function Where({ bottles, locations, placements, query, refresh }: Shared
         </section>
       )}
 
-      {tidy.length > 0 && !sel && (
-        <section className="unit plain">
-          <header><div><h2>Worth moving</h2><p className="muted small">Bottles sitting in the wrong temperature zone</p></div></header>
-          <ul className="tidy">
-            {tidy.map(({ placement, from, to }) => {
-              const b = bottles.find((x) => x.id === placement.bottle_id)!;
-              return (
-                <li key={placement.id}>
-                  <span>
-                    <strong>{title(b)}</strong> is at {from.temp_c}°C on shelf {placement.shelf}; it wants about {to.target}°C.
-                  </span>
-                  <button className="btn" onClick={() => act(() => api.place({ id: placement.id, bottle_id: b.id, location_id: to.location_id, shelf: to.shelf, slot: to.slot }))}>
-                    Move to shelf {to.shelf}, slot {to.slot}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-
       <div className="units">
         {locations.map((l) => {
           const here = stock.filter((b) => b.location_id === l.id);
@@ -382,6 +364,38 @@ export function Where({ bottles, locations, placements, query, refresh }: Shared
           );
         })}
       </div>
+
+      {tidy.length > 0 && !sel && (
+        <details
+          className="unit plain tidy-box"
+          open={tidyOpen}
+          onToggle={(e) => {
+            const open = (e.target as HTMLDetailsElement).open;
+            setTidyOpen(open);
+            localStorage.setItem("pourfolio.tidy-open", open ? "1" : "0");
+          }}
+        >
+          <summary>
+            <h2>Worth moving <span className="count">{tidy.length}</span></h2>
+            <p className="muted small">Bottles sitting in the wrong temperature zone</p>
+          </summary>
+          <ul className="tidy">
+            {tidy.map(({ placement, from, to }) => {
+              const b = bottles.find((x) => x.id === placement.bottle_id)!;
+              return (
+                <li key={placement.id}>
+                  <span>
+                    <strong>{title(b)}</strong> is at {from.temp_c}°C on shelf {placement.shelf}; it wants about {to.target}°C.
+                  </span>
+                  <button className="btn" onClick={() => act(() => api.place({ id: placement.id, bottle_id: b.id, location_id: to.location_id, shelf: to.shelf, slot: to.slot }))}>
+                    Move to shelf {to.shelf}, slot {to.slot}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
 
       {slotted.length === 0 && tray.length > 0 && locations.length > 0 && (
         <section className="unit plain">
