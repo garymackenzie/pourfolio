@@ -16,6 +16,7 @@ export function tint(b: Pick<Bottle, "category" | "style">): string {
   }
   if (b.category === "cider") return "#a9c24a";
   if (b.category === "other") return "#8f86a0";
+  if (b.category === "spirit") return /gin|vodka|blanco|white|silver|grappa|eau de vie/.test(s) ? "#cfe3e6" : "#c7802f";
   if (/ros[eé]|pink/.test(s)) return "#f0a0aa";
   if (/spark|champ|cava|prosecco|cr[eé]mant|pet/.test(s)) return "#f0deaa";
   if (/white|blanc|bianco/.test(s)) return "#e3cf7a";

@@ -147,4 +147,16 @@ ALTER TABLE bottles ADD COLUMN barcode TEXT NOT NULL DEFAULT '';
 ALTER TABLE wishlist ADD COLUMN category TEXT NOT NULL DEFAULT '';
 ALTER TABLE wishlist ADD COLUMN photo TEXT NOT NULL DEFAULT '';
 `,
+  // Spirits as a kind of their own, with an age statement and a cask. Bottles filed under
+  // "other" whose style plainly names a spirit are moved across.
+  `
+ALTER TABLE bottles ADD COLUMN age_years INTEGER;
+ALTER TABLE bottles ADD COLUMN cask TEXT NOT NULL DEFAULT '';
+UPDATE bottles SET category = 'spirit' WHERE category = 'other' AND (
+  style LIKE '%whisk%' OR style LIKE '%scotch%' OR style LIKE '%bourbon%' OR style LIKE '%single malt%' OR style LIKE '%gin%'
+  OR style LIKE '%rum%' OR style LIKE '%rhum%' OR style LIKE '%vodka%' OR style LIKE '%tequila%' OR style LIKE '%mezcal%'
+  OR style LIKE '%brandy%' OR style LIKE '%cognac%' OR style LIKE '%armagnac%' OR style LIKE '%calvados%' OR style LIKE '%liqueur%'
+  OR style LIKE '%spirit%' OR style LIKE '%grappa%' OR style LIKE '%eau de vie%'
+);
+`,
 ];

@@ -1,6 +1,7 @@
 // Types shared by the server and the web app.
 
-export type Category = "wine" | "beer" | "cider" | "other";
+export type Category = "wine" | "beer" | "cider" | "spirit" | "other";
+export const CATEGORIES: Category[] = ["wine", "beer", "cider", "spirit", "other"];
 
 export interface Rating {
   source: string;
@@ -44,6 +45,10 @@ export interface Bottle {
   country: string;
   abv: number | null;
   volume_ml: number | null;
+  /** Spirits: the age statement in years, or null when there is none. */
+  age_years: number | null;
+  /** Spirits: the cask or finish, e.g. "Oloroso sherry cask". May be empty. */
+  cask: string;
   quantity: number;
   price_paid: number | null;
   currency: string;
@@ -172,7 +177,7 @@ export interface AppState {
 
 /** Where a scanned field's value came from. */
 export type FieldSource = "label" | "lookup";
-export const SCAN_FIELDS = ["name", "producer", "vintage", "style", "varietals", "region", "country", "abv", "volume_ml"] as const;
+export const SCAN_FIELDS = ["name", "producer", "vintage", "style", "varietals", "region", "country", "abv", "volume_ml", "age_years", "cask"] as const;
 export type ScanField = (typeof SCAN_FIELDS)[number];
 
 export interface ScanResult {

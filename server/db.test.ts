@@ -123,3 +123,12 @@ test("a special bottle keeps its flag and reason, and records when one was last 
   assert.match(after.last_poured_at ?? "", /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
   assert.equal(bottles.update(b.id, { special: false })!.special, false);
 });
+
+test("a spirit keeps its age statement and cask, and other kinds do without", () => {
+  const b = bottles.create({ name: "Lagavulin 16", category: "spirit", style: "Single malt Scotch", age_years: "16" as never, cask: " Ex-bourbon and sherry ", abv: 43, volume_ml: 700 });
+  assert.equal(b.category, "spirit");
+  assert.equal(b.age_years, 16);
+  assert.equal(b.cask, "Ex-bourbon and sherry");
+  assert.equal(bottles.create({ name: "No age", category: "spirit", age_years: 0 }).age_years, null);
+  assert.equal(bottles.create({ name: "Everyday red" }).age_years, null);
+});

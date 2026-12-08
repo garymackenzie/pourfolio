@@ -134,16 +134,18 @@ function webSearch(max_uses: number, country = "") {
 
 const Source = z.enum(["label", "lookup", "blank"]);
 const ScanSchema = z.object({
-  category: z.enum(["wine", "beer", "cider", "other"]),
-  name: z.string().describe("The wine/beer/cider name as a person would say it, without the producer or vintage"),
-  producer: z.string().describe("Winery, brewery or cidery. Empty if not identifiable"),
+  category: z.enum(["wine", "beer", "cider", "spirit", "other"]).describe('"spirit" for whisky, gin, rum, brandy, liqueurs and the like'),
+  name: z.string().describe("The name as a person would say it, without the producer or vintage"),
+  producer: z.string().describe("Winery, brewery, cidery or distillery. Empty if not identifiable"),
   vintage: z.number().int().nullable().describe("Vintage year printed on a label. Null for non-vintage or if no label shows it; never looked up"),
-  style: z.string().describe('Short style, e.g. "Red", "White", "Rosé", "Sparkling", "IPA", "Stout", "Dry cider"'),
-  varietals: z.array(z.string()).describe("Grapes, hops or apple varieties"),
+  style: z.string().describe('Short style, e.g. "Red", "White", "Rosé", "Sparkling", "IPA", "Stout", "Dry cider", "Single malt Scotch", "London dry gin"'),
+  varietals: z.array(z.string()).describe("Grapes, hops or apple varieties; for a spirit, the grain or main botanicals if stated"),
   region: z.string().describe("Appellation or region, most specific first"),
   country: z.string(),
   abv: z.number().nullable().describe("Alcohol percent"),
   volume_ml: z.number().int().nullable().describe("Bottle or can size in millilitres. Only if printed"),
+  age_years: z.number().int().nullable().describe("Spirits only: the age statement in years, as printed. Null for anything else, or when no age is stated; never looked up"),
+  cask: z.string().describe('Spirits only: the cask or finish, e.g. "Oloroso sherry cask". Empty otherwise'),
   sources: z
     .object(Object.fromEntries(SCAN_FIELDS.map((f) => [f, Source])) as Record<ScanField, typeof Source>)
     .describe(
@@ -153,13 +155,13 @@ const ScanSchema = z.object({
   unsure: z.string().describe("One short sentence on anything you could not read, could not find, or are not sure of. Empty if nothing"),
 });
 
-const SCAN_SYSTEM = `You fill in the details of one bottle or can for a personal cellar app that catalogues wine, beer and cider. You are given one or more photos of the same bottle: usually the front label, sometimes also the back label or neck.
+const SCAN_SYSTEM = `You fill in the details of one bottle or can for a personal cellar app that catalogues wine, beer, cider and spirits. You are given one or more photos of the same bottle: usually the front label, sometimes also the back label or neck.
 
 Work in two passes.
 1. Read every photo and take down what is printed: back labels often carry the grapes, alcohol, size, region and importer that the front leaves out. Keep the original spelling and accents of names.
 2. For fields no label shows, fill them in when you can do so reliably. Some follow firmly from what is printed (a Chablis is Chardonnay from Burgundy, France). For the rest, search the web for this exact product, using the producer, name and vintage you read, and use what the producer's own page or reputable retailers say about it: typically the grapes or blend, region, country, style and alcohol.
 
-Never look up or guess the vintage or the bottle size: those describe the bottle in the owner's hand, so they come from a label or stay empty. A vintage is the harvest year, printed on its own or beside the name; a founding date ("since 1875"), a lot or bottling code, or a best-before date is not one.
+Never look up or guess the vintage, a spirit's age statement or the bottle size: those describe the bottle in the owner's hand, so they come from a label or stay empty. A vintage is the harvest year, printed on its own or beside the name; a founding date ("since 1875"), a lot or bottling code, or a best-before date is not one.
 
 Search only when it will fill a field that is still empty: if the labels and what follows from them already cover everything, save without searching. One search naming the producer, the name and the vintage is normally enough. If the photos do not identify the product well enough to search for it, do not search; leave the unknown fields empty. A blank is better than a wrong guess: the owner checks the form before saving.
 
@@ -255,13 +257,15 @@ const ResearchSchema = z.object({
   sources: z.array(z.object({ title: z.string(), url: z.string() })),
 });
 
-const RESEARCH_SYSTEM = `You research a single bottle for the owner of a home cellar (wine, beer and cider), using web search, then file your findings by calling the save_research tool exactly once.
+const RESEARCH_SYSTEM = `You research a single bottle for the owner of a home cellar (wine, beer, cider and spirits), using web search, then file your findings by calling the save_research tool exactly once.
 
 The owner reads this on their phone while deciding what to open and whether to buy more, so they need: how well it is rated and by whom, what it tastes like, what to eat with it, where it comes from, when to drink it, what it costs, and where they can re-order it.
 
 Ratings are the part that must be exact. Record only scores you actually saw in search results, with the URL of the page, in the form the source published them. Prefer scores for the owner's vintage; when you can only find another vintage or a non-vintage aggregate, say so in the note. If you find no ratings, return an empty list and a null consensus rather than estimating: an invented score would be worse than none.
 
 For re-ordering, look for retailers that ship to the owner's country and list this exact product, and give direct product page URLs. If the owner names favourite shops, check those first and list them first when they stock it; other retailers are still welcome after them. If it appears to be sold out or unavailable, say so in price_note.
+
+A spirit is a different kind of bottle. Its ratings come from places such as Whiskybase, Distiller, Difford's Guide and the major competitions. It has no drinking window: leave drink_from and drink_until null, and use drink_window_note to say how it keeps once opened. Serving is neat, with water, over ice or in named cocktails, and serve_temp_c is room temperature unless it is better chilled. Pairings may be foods or cocktails. Make sure prices are for the same age statement and bottle size.
 
 Tasting notes, pairings, serving advice and background can draw on your own knowledge where search adds nothing. Write plainly, for a curious drinker rather than a trade buyer.
 
@@ -279,6 +283,8 @@ function describe(b: Bottle): string {
     b.country && `Country: ${b.country}`,
     b.abv && `ABV: ${b.abv}%`,
     b.volume_ml && `Size: ${b.volume_ml} ml`,
+    b.age_years && `Age statement: ${b.age_years} years`,
+    b.cask && `Cask: ${b.cask}`,
   ];
   return lines.filter(Boolean).join("\n");
 }
@@ -338,7 +344,7 @@ const SommelierSchema = z.object({
   picks: z.array(z.object({ bottle_id: z.number().int(), why: z.string().describe("One sentence") })),
 });
 
-const SOMMELIER_SYSTEM = `You are the sommelier for one household's cellar of wine, beer and cider. You are given the bottles currently in stock as JSON (fields with nothing recorded are left out) and a question, usually about what to open for a meal, an occasion or a mood.
+const SOMMELIER_SYSTEM = `You are the sommelier for one household's cellar of wine, beer, cider and spirits. You are given the bottles currently in stock as JSON (fields with nothing recorded are left out) and a question, usually about what to open for a meal, an occasion or a mood.
 
 Recommend from what is in stock: up to three picks, best first, each identified by its bottle id. Take drinking windows into account, and favour bottles that should be drunk soon over ones that will improve with time when both suit. The household's own star ratings (1 to 5) say what they like; where people in the household disagree about a bottle, say so. A bottle marked "special" is being kept, for the reason given when there is one. Pick it only when the question is an occasion that deserves it or matches that reason, and say in the why that it is one they have been saving; for an ordinary meal, leave it out even if it would suit.
 
@@ -351,6 +357,8 @@ export async function askSommelier(question: string, stock: Bottle[], users: Use
     name: [b.producer, b.name, b.vintage].filter(Boolean).join(" "),
     style: b.style,
     varietals: b.varietals,
+    age_years: b.age_years,
+    cask: b.cask,
     region: [b.region, b.country].filter(Boolean).join(", "),
     quantity: b.quantity,
     special: b.special ? b.special_note || "yes" : undefined,
@@ -402,7 +410,7 @@ const OrderSchema = z.object({
   ),
 });
 
-const ORDER_SYSTEM = `You advise one household on what wine, beer or cider to buy for a meal, occasion or mood. You are given every bottle they have recorded, in stock or finished, with each person's star ratings (1 to 5) and notes (fields with nothing recorded are left out), then a question. Use web search to find what they can actually order, then file your advice by calling save_advice exactly once.
+const ORDER_SYSTEM = `You advise one household on what wine, beer, cider or spirits to buy for a meal, occasion or mood. You are given every bottle they have recorded, in stock or finished, with each person's star ratings (1 to 5) and notes (fields with nothing recorded are left out), then a question. Use web search to find what they can actually order, then file your advice by calling save_advice exactly once.
 
 Give two kinds of recommendation:
 

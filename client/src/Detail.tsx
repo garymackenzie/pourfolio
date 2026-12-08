@@ -43,7 +43,9 @@ export function Detail({ id, state, bottles, locations, placements, open, users,
   const reorder = safeUrl(b.reorder_url) ?? safeUrl(r?.where_to_buy[0]?.url ?? "");
   const facts = [
     b.vintage,
+    b.age_years != null && `${b.age_years} years old`,
     b.style,
+    b.cask,
     b.varietals.join(", "),
     [b.region, b.country].filter(Boolean).join(", "),
     b.abv != null && `${b.abv}%`,

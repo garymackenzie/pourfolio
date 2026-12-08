@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { BottleInput, Category, WishlistInput, WishlistItem } from "../../shared/types";
+import { CATEGORIES, type BottleInput, type Category, type WishlistInput, type WishlistItem } from "../../shared/types";
 import { api } from "./api";
 import type { Shared } from "./App";
 import { ago, ErrorNote, go, host, safeUrl } from "./ui";
@@ -13,6 +13,7 @@ export const onWishlist = (wishlist: WishlistItem[], w: WishlistInput) => wishli
 /** What kind of drink a wish is, guessed from its style when nobody has said. */
 function categoryOf(style: string): Category {
   if (/\b(cider|cidre|perry)\b/i.test(style)) return "cider";
+  if (/\b(whisky|whiskey|scotch|bourbon|malt|gin|rum|rhum|vodka|tequila|mezcal|brandy|cognac|armagnac|calvados|liqueur|spirit)\b/i.test(style)) return "spirit";
   if (/\b(beer|ale|ipa|stout|porter|lager|pils|pilsner|saison|bitter|lambic|gose)\b/i.test(style)) return "beer";
   return "wine";
 }
@@ -70,7 +71,7 @@ function WishForm({ initial, submitLabel, onSubmit, onCancel }: { initial: Wishl
       }}
     >
       <div className="segmented" role="radiogroup" aria-label="Kind">
-        {(["wine", "beer", "cider", "other"] as Category[]).map((c) => (
+        {CATEGORIES.map((c) => (
           <button key={c} type="button" role="radio" aria-checked={d.category === c} className={d.category === c ? "on" : ""} onClick={() => setD((x) => ({ ...x, category: x.category === c ? "" : c }))}>
             {c}
           </button>

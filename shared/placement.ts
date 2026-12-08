@@ -31,6 +31,7 @@ export function targetTemp(b: BottleLike): number {
   }
   if (b.category === "cider") return 8;
   if (b.category === "other") return 12;
+  if (b.category === "spirit") return 18; // room temperature: a spirit has no business in a wine fridge
   if (isSparkling(s)) return 7;
   if (/dessert|sweet|sauternes|tokaj|ice ?wine/.test(s)) return 8;
   if (/ros[eé]|pink/.test(s)) return 9;
