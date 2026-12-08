@@ -28,6 +28,10 @@ if (process.env.POURFOLIO_PASSWORD) {
   cookie = res.headers.getSetCookie()[0].split(";")[0];
 }
 
+// Something that is not an API key is refused, and the app never reports a key it does not have.
+assert.equal((await call("PUT", "/api/ai-key", { key: "nope" })).status, 400, "a malformed key is refused");
+assert.deepEqual((await json("GET", "/api/state")).aiKey, { source: "none", hint: "" });
+
 // A cellar with a person, a bottle with a photo, and a rating.
 user = (await json("POST", "/api/users", { name: "CI" })).id;
 const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AN//Z", "base64");

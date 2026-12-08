@@ -12,8 +12,7 @@ specific to Synology.
 4. In **Image**, select it and choose **Run**. Turn on auto-restart, then on the next page:
    - Port: a local port of your choice (say `8080`) to container port `8080`.
    - Volume: your `docker/pourfolio` folder mounted at `/data`, read/write.
-   - Environment: add `ANTHROPIC_API_KEY` with your key.
-5. Open `http://<your-nas>:8080`.
+5. Open `http://<your-nas>:8080`, and paste your Anthropic API key into Settings.
 
 To update by hand: download the `latest` tag again in **Registry**, then in **Container** choose
 **Action**, **Reset**.

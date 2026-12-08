@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { aiEnabled, askSommelier, explain, MODEL, orderAdvice, researchBottle, scanLabel } from "./ai.js";
+import { apiKey } from "./apikey.js";
+import { aiEnabled, askSommelier, checkKey, explain, MODEL, orderAdvice, researchBottle, scanLabel } from "./ai.js";
 import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
 import { listen, tlsStatus } from "./tls.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
@@ -28,7 +29,7 @@ app.onError((err, c) => {
   return c.json({ error: explain(err) }, 500);
 });
 
-const NO_AI = "Scanning and research need an Anthropic API key. Set ANTHROPIC_API_KEY on the server and restart.";
+const NO_AI = "Scanning and research need an Anthropic API key. Add one in Settings.";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const bodyOf = async (c: { req: { json: () => Promise<unknown> } }) => ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, any>;
 /** The profile the request was made as, sent by the web app with every call. */
@@ -54,7 +55,20 @@ function startResearch(id: number) {
 
 // ---------- App state & settings ----------
 
-app.get("/api/state", (c) => c.json<AppState>({ settings: settings.get(), aiEnabled: aiEnabled(), model: MODEL, version: process.env.POURFOLIO_VERSION || "dev", signInRequired, tls: tlsStatus() }));
+app.get("/api/state", (c) => c.json<AppState>({ settings: settings.get(), aiEnabled: aiEnabled(), aiKey: apiKey.info(), model: MODEL, version: process.env.POURFOLIO_VERSION || "dev", signInRequired, tls: tlsStatus() }));
+/** Save an Anthropic API key entered in Settings, after checking the API accepts it. */
+app.put("/api/ai-key", async (c) => {
+  const key = String((await bodyOf(c)).key ?? "").trim();
+  if (!/^[\x21-\x7e]{20,400}$/.test(key)) return c.json({ error: "That doesn't look like an API key. Paste the whole key, starting sk-ant-." }, 400);
+  const check = await checkKey(key);
+  if (check === "rejected") return c.json({ error: "Anthropic did not accept that key. Check it was copied whole and has not been deleted." }, 400);
+  apiKey.set(key);
+  return c.json({ ...apiKey.info(), checked: check === "ok" });
+});
+app.delete("/api/ai-key", (c) => {
+  apiKey.clear();
+  return c.json(apiKey.info());
+});
 app.put("/api/settings", async (c) => c.json(settings.set(await bodyOf(c))));
 
 // ---------- Bottles ----------
@@ -325,6 +339,6 @@ if (clientDir) {
 
 const port = Number(process.env.PORT ?? 8080);
 listen(app, port, () => {
-  if (!aiEnabled()) console.log("No ANTHROPIC_API_KEY set: label scanning and research are off.");
+  if (!aiEnabled()) console.log("No Anthropic API key yet: add one in Settings to turn on label scanning and research.");
   startBackupSchedule();
 });

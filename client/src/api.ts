@@ -55,6 +55,8 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 }
 
 export const api = {
+  saveAiKey: (key: string) => call<AppState["aiKey"] & { checked: boolean }>("PUT", "/api/ai-key", { key }),
+  removeAiKey: () => call<AppState["aiKey"]>("DELETE", "/api/ai-key"),
   signIn: (password: string) => call<{ ok: true }>("POST", "/api/login", { password }),
   signOut: () => call<{ ok: true }>("POST", "/api/logout"),
   state: () => call<AppState>("GET", "/api/state"),

@@ -1,13 +1,30 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { apiKey } from "./apikey.js";
 import { betaZodOutputFormat, betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { Bottle, OrderAnswer, Research, ScanResult, Settings, SommelierAnswer, User } from "../shared/types.js";
 
 export const MODEL = process.env.POURFOLIO_MODEL ?? "claude-opus-5-5";
-export const aiEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+export const aiEnabled = () => apiKey.get() !== "";
 
-let _client: Anthropic | null = null;
-const client = () => (_client ??= new Anthropic());
+// One client per key, so a key changed in Settings takes effect on the next request.
+let _client: { key: string; sdk: Anthropic } | null = null;
+function client(): Anthropic {
+  const key = apiKey.get();
+  if (_client?.key !== key) _client = { key, sdk: new Anthropic({ apiKey: key }) };
+  return _client.sdk;
+}
+
+/** Ask the API whether it accepts a key, without spending anything. */
+export async function checkKey(key: string): Promise<"ok" | "rejected" | "unreachable"> {
+  try {
+    await new Anthropic({ apiKey: key, maxRetries: 1, timeout: 15_000 }).models.list({ limit: 1 });
+    return "ok";
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) return "rejected";
+    return "unreachable";
+  }
+}
 
 // If the model declines a request, the API retries it on a fallback model in the same call.
 const FALLBACK: { betas: Anthropic.Beta.AnthropicBeta[]; fallbacks: "default" } = {
@@ -17,7 +34,7 @@ const FALLBACK: { betas: Anthropic.Beta.AnthropicBeta[]; fallbacks: "default" } 
 
 /** Turn an SDK error into a sentence worth showing in the app. */
 export function explain(err: unknown): string {
-  if (err instanceof Anthropic.AuthenticationError) return "The Anthropic API key was rejected. Check ANTHROPIC_API_KEY.";
+  if (err instanceof Anthropic.AuthenticationError) return "The Anthropic API key was rejected. Check it in Settings.";
   if (err instanceof Anthropic.PermissionDeniedError) return "The API key is not allowed to use this model or web search.";
   if (err instanceof Anthropic.RateLimitError) return "Rate limited by the Anthropic API. Try again in a minute.";
   if (err instanceof Anthropic.APIConnectionError) return "Could not reach the Anthropic API. Check the server's internet connection.";

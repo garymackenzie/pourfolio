@@ -34,7 +34,8 @@ Without one, Pourfolio still works as a manual catalogue with photos.
 
 ## Run it
 
-Pourfolio is one container. It needs one folder for its data and, optionally, an API key.
+Pourfolio is one container. It needs one folder for its data. An Anthropic API key, for the
+AI features, is added afterwards in Settings.
 A ready-built image for Intel/AMD and ARM machines is published on every change to `main`:
 
 ```
@@ -45,17 +46,18 @@ ghcr.io/garymackenzie/pourfolio:latest
 |---|---|
 | Port | `8080` in the container |
 | Volume | a folder of yours mounted at `/data` (database and photos; back this up) |
-| Environment | `ANTHROPIC_API_KEY`, and optionally `POURFOLIO_PASSWORD` |
+| Environment | none needed; optionally `POURFOLIO_PASSWORD` and the settings below |
 | Health check | `GET /healthz` (built into the image) |
 
 ### Start it
 
 ```bash
-docker run -d --name pourfolio --restart unless-stopped -p 8080:8080 -v "$PWD/data:/data" -e ANTHROPIC_API_KEY=your-key ghcr.io/garymackenzie/pourfolio:latest
+docker run -d --name pourfolio --restart unless-stopped -p 8080:8080 -v "$PWD/data:/data" ghcr.io/garymackenzie/pourfolio:latest
 ```
 
 Then open `http://<your-server>:8080`, and on a phone or tablet use "Add to Home Screen".
-Create an API key at https://platform.claude.com.
+To turn on label scanning, research and the sommelier, create an API key at
+https://platform.claude.com and paste it into Settings.
 
 Anything that runs containers works the same way: give it the image, the port, the volume and
 the environment from the table above. To build from source instead, copy `.env.example` to
@@ -115,7 +117,7 @@ that points at your home (your own, or one from a dynamic DNS service), and port
 forwarded on your router to the container.
 
 ```bash
-docker run -d --name pourfolio --restart unless-stopped -p 443:8080 -p 80:8000 -v "$PWD/data:/data" -e POURFOLIO_TLS_DOMAIN=wine.example.com -e POURFOLIO_PASSWORD=a-long-password -e ANTHROPIC_API_KEY=your-key ghcr.io/garymackenzie/pourfolio:latest
+docker run -d --name pourfolio --restart unless-stopped -p 443:8080 -p 80:8000 -v "$PWD/data:/data" -e POURFOLIO_TLS_DOMAIN=wine.example.com -e POURFOLIO_PASSWORD=a-long-password ghcr.io/garymackenzie/pourfolio:latest
 ```
 
 Let's Encrypt checks you control the name by fetching a file over plain HTTP on port 80, so
@@ -162,7 +164,7 @@ Things to know:
 
 | Variable | Purpose |
 |---|---|
-| `ANTHROPIC_API_KEY` | Enables scanning, research and the sommelier |
+| `ANTHROPIC_API_KEY` | Optional alternative to entering the key in Settings; a key saved in Settings wins |
 | `POURFOLIO_PASSWORD` | Optional shared password; each device signs in once. Set it before allowing access from outside |
 | `POURFOLIO_TLS_DOMAIN` | Serve HTTPS with a Let's Encrypt certificate for this domain name |
 | `POURFOLIO_TLS_EMAIL` | Optional contact address given to Let's Encrypt |
@@ -197,6 +199,8 @@ layouts, settings) and every photo.
   kept. They are listed in Settings, where each can be downloaded or restored.
 - **Before an update** changes the database, a copy of it as it was is saved automatically (the
   newest 3 are kept).
+- The Anthropic API key is not in backups or exports. It lives in `anthropic.key` in the data
+  folder; re-enter it in Settings after restoring onto a new machine.
 - A backup from an older version of Pourfolio restores into a newer one; the reverse is refused.
 
 Automatic backups live in `backups` inside the data folder, which is the same disk as the cellar.
