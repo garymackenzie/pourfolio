@@ -13,7 +13,7 @@ import { cleanBarcode, lookUpBarcode } from "./barcode.js";
 import { storageUse } from "./storage.js";
 import { enqueue, resumeScans } from "./scanqueue.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
-import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, ratings, settings, users, wishlist } from "./db.js";
+import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, pours, ratings, settings, users, wishlist } from "./db.js";
 import type { AppState } from "../shared/types.js";
 
 const app = new Hono();
@@ -147,12 +147,31 @@ app.post("/api/bottles/:id/pour", async (c) => {
   const note = String(body.note ?? "").trim();
   const before = bottles.get(idOf(c));
   if (!before) return c.json({ error: "No such bottle." }, 404);
-  if (before.quantity < 1) return c.json({ error: "There are none left to pour." }, 400);
+  if (before.quantity < 1) return c.json({ error: "There are none left to open." }, 400);
   // A special bottle is only opened on purpose.
   if (before.special && body.sure !== true) return c.json({ error: "This is a special bottle. Confirm that you mean to open it.", special: true }, 409);
-  const b = bottles.pour(before.id, who(c), rating, note, Number.isInteger(body.placement_id) ? body.placement_id : undefined)!;
-  events.log(who(c), "poured", b, [rating && `${rating}★`, note, `${b.quantity} left`].filter(Boolean).join(" · "));
+  // It stays open until someone says it is finished, unless it was finished there and then (a can, a bottle shared round the table).
+  const finished = body.finished === true;
+  const b = bottles.pour(before.id, who(c), rating, note, Number.isInteger(body.placement_id) ? body.placement_id : undefined, finished)!;
+  events.log(who(c), "poured", b, [rating && `${rating}★`, note, finished && "finished it", `${b.quantity} left`].filter(Boolean).join(" · "));
   return c.json(b);
+});
+
+/** Bottles that have been opened and not yet finished. */
+app.get("/api/open", (c) => c.json(pours.open()));
+
+/** The end of an open bottle, optionally with the current profile's rating and a note. */
+app.post("/api/pours/:id/finish", async (c) => {
+  const body = await bodyOf(c);
+  const rating = stars(body.rating);
+  const note = String(body.note ?? "").trim();
+  const before = pours.get(idOf(c));
+  if (!before) return c.json({ error: "No such open bottle." }, 404);
+  const done = pours.finish(before.id, who(c), rating, note);
+  // Someone else got there first: it is finished either way, and is only logged once.
+  if (!done) return c.json(before);
+  events.log(who(c), "finished", bottles.get(done.bottle_id), [rating && `${rating}★`, note].filter(Boolean).join(" · "));
+  return c.json(done);
 });
 
 /** Set or clear the current profile's rating of a bottle. */

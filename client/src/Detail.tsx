@@ -3,17 +3,19 @@ import { isSlotted, suggest } from "../../shared/placement";
 import type { Bottle, Event, Location, Placement, User } from "../../shared/types";
 import { api } from "./api";
 import type { Shared } from "./App";
+import { OpenNow } from "./Open";
 import { EventList } from "./People";
 import { Avatar, average, ErrorNote, go, host, money, safeUrl, Score, Section, Stars, Thumb, title, windowFlag } from "./ui";
 
-export function Detail({ id, state, bottles, locations, placements, users, me, setMe, refresh }: Shared & { id: number }) {
+export function Detail({ id, state, bottles, locations, placements, open, users, me, setMe, refresh }: Shared & { id: number }) {
   const b = bottles.find((x) => x.id === id);
   const [events, setEvents] = useState<Event[]>([]);
   const [pouring, setPouring] = useState(false);
   const [error, setError] = useState("");
+  const openHere = open.filter((p) => p.bottle_id === id);
 
   // Reload the history whenever the bottle changes underneath us.
-  const stamp = b ? `${b.updated_at}|${b.quantity}|${b.ratings.map((r) => r.updated_at).join()}|${placements.length}` : "";
+  const stamp = b ? `${b.updated_at}|${b.quantity}|${b.ratings.map((r) => r.updated_at).join()}|${placements.length}|${openHere.length}` : "";
   useEffect(() => {
     api.bottle(id).then((r) => setEvents(r.events)).catch(() => {});
   }, [id, stamp]);
@@ -66,10 +68,10 @@ export function Detail({ id, state, bottles, locations, placements, users, me, s
             <Score value={r?.consensus_score100} />
             {average(b) != null && <Stars value={average(b)} />}
             {flag && <span className={`pill ${flag.tone}`}>{flag.label}</span>}
-            <span className="qty">{b.quantity === 0 ? "Finished" : `${b.quantity} in stock`}</span>
+            <span className="qty">{b.quantity > 0 ? `${b.quantity} in stock` : openHere.length ? "The last one is open" : "Finished"}</span>
           </p>
           <div className="actions">
-            {b.quantity > 0 && <button className="btn primary" onClick={() => setPouring(true)}>Pour one</button>}
+            {b.quantity > 0 && <button className="btn primary" onClick={() => setPouring(true)}>Open one</button>}
             {reorder && <a className="btn" href={reorder} target="_blank" rel="noreferrer">Re-order</a>}
             <button className="btn" onClick={() => go(`/b/${b.id}/edit`)}>Edit</button>
           </div>
@@ -85,6 +87,8 @@ export function Detail({ id, state, bottles, locations, placements, users, me, s
 
       <ErrorNote>{error}</ErrorNote>
 
+      <OpenNow pours={openHere} bottles={bottles} users={users} me={me} refresh={refresh} named={false} />
+
       {pouring && (
         <PourSheet
           bottle={b}
@@ -94,9 +98,9 @@ export function Detail({ id, state, bottles, locations, placements, users, me, s
           me={me}
           setMe={setMe}
           onCancel={() => setPouring(false)}
-          onDone={(rating, note, placementId) =>
+          onDone={(rating, note, placementId, finished) =>
             act(async () => {
-              await api.pour(b.id, rating, note, placementId, b.special);
+              await api.pour(b.id, rating, note, placementId, b.special, finished);
               setPouring(false);
             })
           }
@@ -319,12 +323,14 @@ function PourSheet({
   me: User;
   setMe: (id: number) => void;
   onCancel: () => void;
-  onDone: (rating: number | null, note: string, placementId?: number) => void;
+  onDone: (rating: number | null, note: string, placementId: number | undefined, finished: boolean) => void;
 }) {
   const mine = bottle.ratings.find((r) => r.user_id === me.id);
   const [rating, setRating] = useState<number | null>(mine?.rating ?? null);
   const [note, setNote] = useState("");
   const [slot, setSlot] = useState<number | undefined>(slots[0]?.id);
+  // A can of beer or cider is rarely left open for tomorrow; a bottle of wine often is.
+  const [finished, setFinished] = useState(bottle.category === "beer" || bottle.category === "cider");
   useEffect(() => setRating(mine?.rating ?? null), [me.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // A special bottle asks first.
   const [sure, setSure] = useState(!bottle.special);
@@ -344,11 +350,11 @@ function PourSheet({
     );
   }
   return (
-    <div className="sheet" role="dialog" aria-label="Pour one">
-      <h2>Pouring one{bottle.quantity > 1 ? `, ${bottle.quantity - 1} left after this` : ", the last of it"}</h2>
+    <div className="sheet" role="dialog" aria-label="Open one">
+      <h2>Opening one{bottle.quantity > 1 ? `, ${bottle.quantity - 1} left after this` : ", the last of it"}</h2>
       {users.length > 1 && (
         <div className="field">
-          Who's pouring?
+          Who's opening it?
           <div className="chips wrap">
             {users.map((u) => (
               <button key={u.id} type="button" className={u.id === me.id ? "on" : ""} onClick={() => setMe(u.id)}>{u.name}</button>
@@ -368,14 +374,18 @@ function PourSheet({
           </div>
         </div>
       )}
-      <div className="field">{me.name}, how was it? <Stars value={rating} onChange={setRating} /></div>
-      <p className="muted small">Not tasted it yet? Leave the stars empty: it will wait at the top of the Cellar page for your rating.</p>
+      <div className="field">{me.name}, how is it? <Stars value={rating} onChange={setRating} /></div>
+      <p className="muted small">Not tasted it yet? Leave the stars empty: it waits at the top of the Cellar page, where you can rate it while it is open or when it is finished.</p>
       <label>
         A note for next time
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
       </label>
+      <label className="check">
+        <input type="checkbox" checked={finished} onChange={(e) => setFinished(e.target.checked)} />
+        Finished already, nothing left for later
+      </label>
       <div className="actions">
-        <button className="btn primary" onClick={() => onDone(rating, note, slot)}>Cheers</button>
+        <button className="btn primary" onClick={() => onDone(rating, note, slot, finished)}>Cheers</button>
         <button className="btn" onClick={onCancel}>Cancel</button>
       </div>
     </div>

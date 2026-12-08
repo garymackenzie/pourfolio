@@ -21,8 +21,8 @@ It runs as one small container with a SQLite file, and installs to your phone's 
   key and uses no API credit. If the product is not there, scan the label or enter it by hand.
 - **Special bottles** can be marked as such, with the reason. They carry a banner, the app asks
   before one is opened, and the sommelier keeps them for occasions that deserve them.
-- **Rate it later.** A bottle opened without a rating waits at the top of the cellar for two
-  weeks, for each person who has not rated it.
+- **Rate it later.** A bottle finished without a rating waits at the top of the cellar for two
+  weeks after it was opened, for each person who has not rated it.
 - **Research** each bottle with web search: ratings by source, pairings, origin, serving advice,
   drinking window, typical price and retailers in your country, checking your favourite shops first.
 - **A drawing of your fridge**: say how many shelves and slots per shelf it has (and which shelves
@@ -31,8 +31,12 @@ It runs as one small container with a SQLite file, and installs to your phone's 
 - **Temperature zones and suggested slots**: mark which shelves run at which temperature and
   Pourfolio suggests where each bottle should go, and flags bottles sitting in the wrong zone.
 - **A shared cellar**: everyone has a profile with their own ratings and notes, switched with one
-  tap on a shared tablet. The history shows who added, moved, rated and poured what.
-- **Pour one**: take a bottle out of stock and free its slot, rate it, leave a note.
+  tap on a shared tablet. The history shows who added, moved, rated, opened and finished what.
+- **Open one**: take a bottle out of stock and free its slot, rate it, leave a note.
+- **Open bottles** stay at the top of the cellar, on every device, until someone marks them
+  finished: who opened each and when, with a nudge once one has been open longer than it keeps
+  (about three days, less for sparkling). Rate it at the first glass, while it is open, or when
+  it is finished.
 - **Tried elsewhere**: record and rate something you had out, without adding it to stock.
 - **Ask the sommelier**, two ways: "what should I open?" from your stock, and "what should I
   order?", which brings back bottles you have had and liked and searches for new ones matched to

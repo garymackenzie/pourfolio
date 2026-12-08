@@ -115,7 +115,8 @@ export interface Event {
   user_name: string;
   bottle_id: number | null;
   bottle_name: string;
-  action: "added" | "poured" | "removed" | "moved" | "restocked" | "rated" | "edited";
+  /** "poured" is the opening of a bottle; "finished" is the end of one that was left open. */
+  action: "added" | "poured" | "finished" | "removed" | "moved" | "restocked" | "rated" | "edited";
   detail: string;
   created_at: string;
 }
@@ -131,10 +132,16 @@ export interface Location {
   zones: Zone[];
 }
 
+/** One bottle taken out of stock and opened. It stays open until someone marks it finished. */
 export interface Pour {
   id: number;
   bottle_id: number;
+  /** Who opened it, if that profile still exists. */
+  user_id: number | null;
+  /** When it was opened (UTC, "YYYY-MM-DD HH:MM:SS"). */
   poured_at: string;
+  /** When it was finished, or null while it is still open. */
+  finished_at: string | null;
   rating: number | null;
   note: string;
 }
