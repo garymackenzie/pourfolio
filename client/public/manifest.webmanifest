@@ -1,0 +1,14 @@
+{
+  "name": "Pourfolio",
+  "short_name": "Pourfolio",
+  "description": "Your portfolio of pours: wine, beer and cider.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#15101b",
+  "theme_color": "#15101b",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,212 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat, betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+import type { Bottle, Research, ScanResult, Settings, SommelierAnswer } from "../shared/types.js";
+
+export const MODEL = process.env.POURFOLIO_MODEL ?? "claude-opus-5-5";
+export const aiEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+
+let _client: Anthropic | null = null;
+const client = () => (_client ??= new Anthropic());
+
+// If the model declines a request, the API retries it on a fallback model in the same call.
+const FALLBACK: { betas: Anthropic.Beta.AnthropicBeta[]; fallbacks: "default" } = {
+  betas: ["server-side-fallback-2026-07-01"],
+  fallbacks: "default",
+};
+
+/** Turn an SDK error into a sentence worth showing in the app. */
+export function explain(err: unknown): string {
+  if (err instanceof Anthropic.AuthenticationError) return "The Anthropic API key was rejected. Check ANTHROPIC_API_KEY.";
+  if (err instanceof Anthropic.PermissionDeniedError) return "The API key is not allowed to use this model or web search.";
+  if (err instanceof Anthropic.RateLimitError) return "Rate limited by the Anthropic API. Try again in a minute.";
+  if (err instanceof Anthropic.APIConnectionError) return "Could not reach the Anthropic API. Check the server's internet connection.";
+  if (err instanceof Anthropic.APIError) return `Anthropic API error ${err.status ?? ""}: ${err.message}`;
+  return err instanceof Error ? err.message : String(err);
+}
+
+// ---------- Label scan ----------
+
+const ScanSchema = z.object({
+  category: z.enum(["wine", "beer", "cider", "other"]),
+  name: z.string().describe("The wine/beer/cider name as a person would say it, without the producer or vintage"),
+  producer: z.string().describe("Winery, brewery or cidery. Empty if not identifiable"),
+  vintage: z.number().int().nullable().describe("Year on the label, null for non-vintage or if absent"),
+  style: z.string().describe('Short style, e.g. "Red", "White", "Rosé", "Sparkling", "IPA", "Stout", "Dry cider"'),
+  varietals: z.array(z.string()).describe("Grapes, hops or apple varieties, if printed or firmly implied by the appellation"),
+  region: z.string().describe("Appellation or region, most specific first"),
+  country: z.string(),
+  abv: z.number().nullable().describe("Alcohol percent if printed"),
+  volume_ml: z.number().int().nullable().describe("Bottle or can size in millilitres if printed"),
+  confidence: z.enum(["high", "medium", "low"]),
+  unsure: z.string().describe("One short sentence on anything you could not read or had to guess. Empty if nothing"),
+});
+
+const SCAN_SYSTEM = `You read photos of drink labels for a personal cellar app that catalogues wine, beer and cider.
+Report what is printed on the label, plus what follows firmly from it (for example, a Chablis is Chardonnay from Burgundy, France).
+Leave a field empty or null when the label does not show it and it cannot be firmly inferred: the owner will correct the form by hand, and a blank is easier to spot than a wrong guess.
+Keep the original spelling and accents of names.`;
+
+export async function scanLabel(jpegBase64: string): Promise<Omit<ScanResult, "photo">> {
+  const res = await client().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 4000,
+    ...FALLBACK,
+    system: SCAN_SYSTEM,
+    output_config: { effort: "low", format: betaZodOutputFormat(ScanSchema) },
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpegBase64 } },
+          { type: "text", text: "Identify this bottle or can." },
+        ],
+      },
+    ],
+  });
+  if (res.stop_reason === "refusal") throw new Error("The model declined to read this photo.");
+  const out = res.parsed_output;
+  if (!out) throw new Error("Could not read the label. Try a sharper photo, or enter the details by hand.");
+  const { confidence, unsure, ...draft } = out;
+  return { draft, confidence, unsure };
+}
+
+// ---------- Research ----------
+
+const ResearchSchema = z.object({
+  summary: z.string().describe("Two or three sentences: what this is and whether it is any good"),
+  consensus_score100: z.number().nullable().describe("Your overall read of the ratings found, on a 0-100 scale. Null if no ratings were found"),
+  consensus_note: z.string().describe("One sentence on how the sources agree or differ, and whether scores are for this vintage"),
+  ratings: z.array(
+    z.object({
+      source: z.string().describe("Critic or site, e.g. Wine Spectator, Decanter, Vivino, CellarTracker, Untappd, RateBeer"),
+      score: z.string().describe('Exactly as published, e.g. "93/100", "4.2/5 (1,812 ratings)"'),
+      score100: z.number().nullable().describe("Normalised to 0-100, null if it does not convert sensibly"),
+      note: z.string().describe("Vintage or caveat, or a short quote. May be empty"),
+      url: z.string().describe("Page where you saw this score"),
+    }),
+  ),
+  tasting_notes: z.string(),
+  pairing_summary: z.string().describe("One or two sentences on why it suits the foods below"),
+  pairings: z.array(z.string()).describe("4 to 8 specific dishes or foods"),
+  serving: z.string().describe("Serving temperature, glass, and whether to decant or let it warm"),
+  drink_from: z.number().int().nullable().describe("First year of the drinking window, null if not applicable"),
+  drink_until: z.number().int().nullable(),
+  drink_window_note: z.string().describe('E.g. "Drink now; will hold to 2030" or "Best fresh, within 3 months of canning"'),
+  producer_story: z.string().describe("Who makes it and what they are known for, a short paragraph"),
+  region_notes: z.string().describe("Where it comes from and what that place brings to the drink"),
+  typical_price: z.number().nullable().describe("Typical current retail price per bottle or can in the owner's currency"),
+  price_currency: z.string().describe("ISO currency code of typical_price"),
+  price_note: z.string().describe("Range seen, pack sizes, or availability caveats"),
+  where_to_buy: z.array(
+    z.object({ retailer: z.string(), url: z.string(), price: z.string().describe("As listed, may be empty") }),
+  ),
+  sources: z.array(z.object({ title: z.string(), url: z.string() })),
+});
+
+const RESEARCH_SYSTEM = `You research a single bottle for the owner of a home cellar (wine, beer and cider), using web search, then file your findings by calling the save_research tool exactly once.
+
+The owner reads this on their phone while deciding what to open and whether to buy more, so they need: how well it is rated and by whom, what it tastes like, what to eat with it, where it comes from, when to drink it, what it costs, and where they can re-order it.
+
+Ratings are the part that must be exact. Record only scores you actually saw in search results, with the URL of the page, in the form the source published them. Prefer scores for the owner's vintage; when you can only find another vintage or a non-vintage aggregate, say so in the note. If you find no ratings, return an empty list and a null consensus rather than estimating: an invented score would be worse than none.
+
+For re-ordering, look for retailers that ship to the owner's country and list this exact product, and give direct product page URLs. If it appears to be sold out or unavailable there, say so in price_note.
+
+Tasting notes, pairings, serving advice and background can draw on your own knowledge where search adds nothing. Write plainly, for a curious drinker rather than a trade buyer.
+
+Search efficiently: a handful of well-chosen queries is usually enough. When you have what you need, call save_research.`;
+
+function describe(b: Bottle): string {
+  const lines = [
+    `Category: ${b.category}`,
+    `Name: ${b.name}`,
+    b.producer && `Producer: ${b.producer}`,
+    b.vintage && `Vintage: ${b.vintage}`,
+    b.style && `Style: ${b.style}`,
+    b.varietals.length && `Varietals: ${b.varietals.join(", ")}`,
+    b.region && `Region: ${b.region}`,
+    b.country && `Country: ${b.country}`,
+    b.abv && `ABV: ${b.abv}%`,
+    b.volume_ml && `Size: ${b.volume_ml} ml`,
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+
+export async function researchBottle(b: Bottle, s: Settings): Promise<Research> {
+  const filed: { research?: Research } = {};
+  const save = betaZodTool({
+    name: "save_research",
+    description: "File the finished research for this bottle. Call once, after searching.",
+    inputSchema: ResearchSchema,
+    run: (input) => {
+      filed.research = input;
+      return "Saved.";
+    },
+  });
+
+  const owner = [
+    s.country ? `The owner lives in ${s.country}.` : "The owner's country is not set; prefer large international retailers.",
+    s.currency ? `Give prices in ${s.currency}.` : "Give prices in the currency of the listings you find.",
+    `Today is ${new Date().toISOString().slice(0, 10)}.`,
+  ].join(" ");
+
+  const final = await client().beta.messages.toolRunner({
+    model: MODEL,
+    max_tokens: 16000,
+    max_iterations: 8,
+    ...FALLBACK,
+    system: RESEARCH_SYSTEM,
+    output_config: { effort: "medium" },
+    tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 8 }, save],
+    messages: [{ role: "user", content: `${describe(b)}\n\n${owner}` }],
+  });
+
+  if (filed.research) return filed.research;
+  if (final.stop_reason === "refusal") throw new Error("The model declined to research this bottle.");
+  throw new Error("Research finished without filing any findings. Try again.");
+}
+
+// ---------- Sommelier ----------
+
+const SommelierSchema = z.object({
+  answer: z.string().describe("A short, direct answer in plain prose, 2 to 5 sentences"),
+  picks: z.array(z.object({ bottle_id: z.number().int(), why: z.string().describe("One sentence") })),
+});
+
+const SOMMELIER_SYSTEM = `You are the sommelier for one household's cellar of wine, beer and cider. You are given the bottles currently in stock as JSON and a question, usually about what to open for a meal, an occasion or a mood.
+
+Recommend from what is in stock: up to three picks, best first, each identified by its bottle id. Take drinking windows into account, and favour bottles that should be drunk soon over ones that will improve with time when both suit. If nothing in stock fits well, say so honestly and name the closest option, and in the answer say what kind of bottle would be worth buying for this.`;
+
+export async function askSommelier(question: string, stock: Bottle[]): Promise<SommelierAnswer> {
+  const inventory = stock.map((b) => ({
+    id: b.id,
+    category: b.category,
+    name: [b.producer, b.name, b.vintage].filter(Boolean).join(" "),
+    style: b.style,
+    varietals: b.varietals,
+    region: [b.region, b.country].filter(Boolean).join(", "),
+    quantity: b.quantity,
+    my_rating: b.my_rating,
+    score: b.research?.consensus_score100 ?? null,
+    tasting: b.research?.tasting_notes ?? "",
+    pairs_with: b.research?.pairings ?? [],
+    drink_window: b.research ? [b.research.drink_from, b.research.drink_until, b.research.drink_window_note] : null,
+    notes: b.notes,
+  }));
+  const res = await client().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 4000,
+    ...FALLBACK,
+    system: SOMMELIER_SYSTEM,
+    output_config: { effort: "medium", format: betaZodOutputFormat(SommelierSchema) },
+    messages: [
+      {
+        role: "user",
+        content: `In stock (today is ${new Date().toISOString().slice(0, 10)}):\n${JSON.stringify(inventory)}\n\nQuestion: ${question}`,
+      },
+    ],
+  });
+  if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("The sommelier could not answer that.");
+  const ids = new Set(stock.map((b) => b.id));
+  return { answer: res.parsed_output.answer, picks: res.parsed_output.picks.filter((p) => ids.has(p.bottle_id)) };
+}
