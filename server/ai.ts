@@ -340,7 +340,9 @@ const SommelierSchema = z.object({
 
 const SOMMELIER_SYSTEM = `You are the sommelier for one household's cellar of wine, beer and cider. You are given the bottles currently in stock as JSON (fields with nothing recorded are left out) and a question, usually about what to open for a meal, an occasion or a mood.
 
-Recommend from what is in stock: up to three picks, best first, each identified by its bottle id. Take drinking windows into account, and favour bottles that should be drunk soon over ones that will improve with time when both suit. The household's own star ratings (1 to 5) say what they like; where people in the household disagree about a bottle, say so. If nothing in stock fits well, say so honestly and name the closest option, and in the answer say what kind of bottle would be worth buying for this.`;
+Recommend from what is in stock: up to three picks, best first, each identified by its bottle id. Take drinking windows into account, and favour bottles that should be drunk soon over ones that will improve with time when both suit. The household's own star ratings (1 to 5) say what they like; where people in the household disagree about a bottle, say so. A bottle marked "special" is being kept, for the reason given when there is one. Pick it only when the question is an occasion that deserves it or matches that reason, and say in the why that it is one they have been saving; for an ordinary meal, leave it out even if it would suit.
+
+If nothing in stock fits well, say so honestly and name the closest option, and in the answer say what kind of bottle would be worth buying for this.`;
 
 export async function askSommelier(question: string, stock: Bottle[], users: User[], forIds: number[]): Promise<SommelierAnswer> {
   const inventory = stock.map((b) => compact({
@@ -351,6 +353,7 @@ export async function askSommelier(question: string, stock: Bottle[], users: Use
     varietals: b.varietals,
     region: [b.region, b.country].filter(Boolean).join(", "),
     quantity: b.quantity,
+    special: b.special ? b.special_note || "yes" : undefined,
     household_ratings: ratingsByName(b, users),
     score: b.research?.consensus_score100,
     tasting: b.research?.tasting_notes,

@@ -418,3 +418,17 @@ table.usage th { font-weight: 500; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .queue .busy-text { animation: none; } }
 .tabs a.add { position: relative; }
 .tabs .badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--gold); color: #1c1420; font-size: 0.7rem; font-weight: 700; line-height: 18px; text-align: center; }
+
+/* Special bottles */
+.special-banner { margin: 0 0 14px; padding: 10px 14px; text-align: center; font: 600 0.82rem/1.4 var(--serif); letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); border-top: 1px solid var(--gold); border-bottom: 1px solid var(--gold); background: linear-gradient(90deg, transparent, #e0a93f14, transparent); }
+.special-banner em { display: block; margin-top: 2px; font: italic 400 1rem/1.4 var(--serif); letter-spacing: 0; text-transform: none; color: var(--text); }
+.pill.special { color: var(--gold); border: 1px solid #e0a93f66; background: transparent; }
+.sheet.special { border-color: var(--gold); }
+.sheet.special h2 { color: var(--gold); }
+/* Opened lately, waiting for a rating */
+.to-rate { margin: 0 0 18px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 10px; }
+.to-rate h2 { font-size: 0.95rem; margin: 0 0 8px; }
+.to-rate ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.to-rate li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.to-rate li a { flex: 1 1 160px; color: var(--text); }
+.to-rate .link { font-size: 0.8rem; color: var(--muted); }

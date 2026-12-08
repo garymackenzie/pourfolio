@@ -51,6 +51,11 @@ export function Detail({ id, state, bottles, locations, placements, users, me, s
   return (
     <article className="detail">
       <a className="back" href="#/">‹ Cellar</a>
+      {b.special && b.quantity > 0 && (
+        <p className="special-banner">
+          <span aria-hidden="true">✦</span> Special bottle{b.special_note && <em>{b.special_note}</em>}
+        </p>
+      )}
       <header className="hero">
         <Thumb b={b} className="large" />
         <div>
@@ -91,7 +96,7 @@ export function Detail({ id, state, bottles, locations, placements, users, me, s
           onCancel={() => setPouring(false)}
           onDone={(rating, note, placementId) =>
             act(async () => {
-              await api.pour(b.id, rating, note, placementId);
+              await api.pour(b.id, rating, note, placementId, b.special);
               setPouring(false);
             })
           }
@@ -321,6 +326,23 @@ function PourSheet({
   const [note, setNote] = useState("");
   const [slot, setSlot] = useState<number | undefined>(slots[0]?.id);
   useEffect(() => setRating(mine?.rating ?? null), [me.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A special bottle asks first.
+  const [sure, setSure] = useState(!bottle.special);
+  if (!sure) {
+    return (
+      <div className="sheet special" role="alertdialog" aria-label="Open a special bottle?">
+        <h2><span aria-hidden="true">✦</span> Are you sure?</h2>
+        <p>
+          This one is marked as special{bottle.special_note ? <>: <em>{bottle.special_note}</em>.</> : "."}
+          {bottle.quantity === 1 ? " It is the only one." : ` There are ${bottle.quantity}.`}
+        </p>
+        <div className="actions">
+          <button className="btn" onClick={onCancel} autoFocus>Keep it for now</button>
+          <button className="btn primary" onClick={() => setSure(true)}>Yes, open it</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="sheet" role="dialog" aria-label="Pour one">
       <h2>Pouring one{bottle.quantity > 1 ? `, ${bottle.quantity - 1} left after this` : ", the last of it"}</h2>
@@ -347,6 +369,7 @@ function PourSheet({
         </div>
       )}
       <div className="field">{me.name}, how was it? <Stars value={rating} onChange={setRating} /></div>
+      <p className="muted small">Not tasted it yet? Leave the stars empty: it will wait at the top of the Cellar page for your rating.</p>
       <label>
         A note for next time
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />

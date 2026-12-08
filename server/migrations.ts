@@ -116,4 +116,8 @@ CREATE TABLE scans (
   error TEXT NOT NULL DEFAULT ''
 );
 `,
+  `
+ALTER TABLE bottles ADD COLUMN special INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bottles ADD COLUMN special_note TEXT NOT NULL DEFAULT '';
+`,
 ];

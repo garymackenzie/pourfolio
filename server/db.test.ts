@@ -112,3 +112,14 @@ test("a bottle keeps its extra label photos, and deleting it reports every photo
   assert.deepEqual(bottles.create({ name: "One label", photo: "only.jpg" }).more_photos, []);
   assert.deepEqual(bottles.remove(b.id), ["front-1.jpg", "back-1.jpg", "neck-1.jpg"]);
 });
+
+test("a special bottle keeps its flag and reason, and records when one was last opened", () => {
+  const b = bottles.create({ name: "Krug Grande Cuvée", quantity: 2, special: true, special_note: "  For the tenth anniversary " });
+  assert.equal(b.special, true);
+  assert.equal(b.special_note, "For the tenth anniversary");
+  assert.equal(b.last_poured_at, null);
+  assert.equal(bottles.create({ name: "Everyday red" }).special, false);
+  const after = bottles.pour(b.id, null, null, "")!;
+  assert.match(after.last_poured_at ?? "", /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+  assert.equal(bottles.update(b.id, { special: false })!.special, false);
+});

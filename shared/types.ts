@@ -53,6 +53,12 @@ export interface Bottle {
   location_id: number | null;
   shelf: number | null;
   notes: string;
+  /** Kept for an occasion, or otherwise not to be opened without thinking twice. */
+  special: boolean;
+  /** Why it is special, e.g. "For our tenth anniversary". May be empty. */
+  special_note: string;
+  /** When one was last opened (UTC, "YYYY-MM-DD HH:MM:SS"), or null if never. */
+  last_poured_at: string | null;
   slot_width: 1 | 2; // 2 for Champagne-shaped bottles that crowd the neighbouring slot
   added_by: number | null;
   ratings: UserRating[];
@@ -70,7 +76,7 @@ export interface Bottle {
 export type BottleInput = Partial<
   Omit<
     Bottle,
-    "id" | "research" | "research_status" | "research_error" | "researched_at" | "created_at" | "updated_at" | "ratings" | "added_by"
+    "id" | "research" | "research_status" | "research_error" | "researched_at" | "created_at" | "updated_at" | "ratings" | "added_by" | "last_poured_at"
   >
 >;
 

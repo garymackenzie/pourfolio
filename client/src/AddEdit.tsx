@@ -124,6 +124,16 @@ function BottleForm({
         Wide bottle (Champagne shape): takes two slots in a rack
       </label>
 
+      {!tried && (
+        <>
+          <label className="check">
+            <input type="checkbox" checked={!!d.special} onChange={(e) => set("special", e.target.checked)} />
+            Special bottle: ask before anyone opens it
+          </label>
+          {d.special && text("special_note", "What makes it special?", { maxLength: 200, placeholder: "e.g. For our tenth anniversary" })}
+        </>
+      )}
+
       {!tried && <h3>Where it is</h3>}
       <div className="cols" hidden={tried}>
         <label>
