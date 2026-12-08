@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type BackupStatus, type RestoreResult } from "./api";
 import type { Shared } from "./App";
-import type { AiUsageSummary, StorageUse, UpdateCheck } from "../../shared/types";
+import type { AiUsageSummary, RereadPlan, StorageUse, UpdateCheck } from "../../shared/types";
 import { Avatar, ErrorNote, Section } from "./ui";
 
 export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shared) {
@@ -102,6 +102,8 @@ export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shar
           <button className="btn" onClick={() => api.signOut().then(() => location.reload())}>Sign out on this device</button>
         )}
       </Section>
+
+      {state.aiEnabled && <Reread refresh={refresh} />}
 
       <Backups bottles={bottles.length} refresh={refresh} />
 
@@ -393,6 +395,106 @@ function Backups({ bottles, refresh }: { bottles: number; refresh: () => Promise
             point the backup folder at another drive (see the README).
           </p>
         </>
+      )}
+    </Section>
+  );
+}
+
+type Scope = "other" | "gaps" | "all";
+const SCOPE_NAMES: Record<Scope, string> = { gaps: "Missing details", other: "Kind “Other”", all: "All" };
+
+/** Go back over the label photos of bottles already saved, to fill in what the app has since learned to record. */
+function Reread({ refresh }: { refresh: () => Promise<void> }) {
+  const [plan, setPlan] = useState<RereadPlan | null>(null);
+  const [scope, setScope] = useState<Scope>("gaps");
+  const [research, setResearch] = useState(true);
+  const [sure, setSure] = useState(false);
+  const [error, setError] = useState("");
+  const load = () => api.rereadPlan().then(setPlan, () => {});
+  const running = plan?.job?.running ?? false;
+  useEffect(() => {
+    load();
+  }, []);
+  // While a run is going, follow it; when it ends, show the bottles as they now are.
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(load, 3000);
+    return () => {
+      clearInterval(t);
+      refresh();
+    };
+  }, [running]);
+
+  if (!plan) return null;
+  const n = plan.counts[scope];
+  const skipped = plan.without_photo[scope];
+  const job = plan.job;
+  const cost = plan.est_usd_each != null && n ? ` Going by recent label readings, about $${(plan.est_usd_each * n).toFixed(2)} of API credit.` : "";
+  const start = async () => {
+    setError("");
+    setSure(false);
+    try {
+      await api.reread(scope, research);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  return (
+    <Section title="Re-read labels">
+      <p className="muted">
+        When Pourfolio learns to record something new, such as a spirit's age and cask, this goes back over the label photos of bottles you already have and
+        fills in what is missing. Nothing you entered is overwritten: it only fills empty details, and gives a kind to bottles filed under "Other".
+      </p>
+      {running && job ? (
+        <>
+          <p className="note busy" role="status">Reading labels: {job.done} of {job.total} done.</p>
+          <button className="btn" onClick={() => api.stopReread().then(load)}>Stop</button>
+        </>
+      ) : (
+        <>
+          <div className="segmented" role="radiogroup" aria-label="Which bottles">
+            {(Object.keys(SCOPE_NAMES) as Scope[]).map((s) => (
+              <button key={s} role="radio" aria-checked={scope === s} className={scope === s ? "on" : ""} onClick={() => { setScope(s); setSure(false); }}>
+                {SCOPE_NAMES[s]} ({plan.counts[s]})
+              </button>
+            ))}
+          </div>
+          {skipped > 0 && <p className="muted small">{skipped} more {skipped === 1 ? "has" : "have"} no label photo, so cannot be re-read.</p>}
+          <label className="check">
+            <input type="checkbox" checked={research} onChange={(e) => setResearch(e.target.checked)} />
+            <span>Look up ratings and prices again for any whose kind changes</span>
+          </label>
+          {sure ? (
+            <div className="note">
+              <p>Re-read the labels of {n} bottle{n === 1 ? "" : "s"}?{cost}</p>
+              <p className="wish-actions">
+                <button className="btn primary" onClick={start}>Yes, re-read</button>
+                <button className="btn" onClick={() => setSure(false)}>Cancel</button>
+              </p>
+            </div>
+          ) : (
+            <button className="btn" disabled={!n} onClick={() => setSure(true)}>Re-read {n} bottle{n === 1 ? "" : "s"}</button>
+          )}
+        </>
+      )}
+      <ErrorNote>{error}</ErrorNote>
+      {job && !running && (
+        <div className="reread-result">
+          <p>
+            {job.stopped ? "Stopped after" : "Finished:"} {job.done} of {job.total} read, {job.changed.length} updated
+            {job.failed ? `, ${job.failed} could not be read` : ""}.
+          </p>
+          {job.failed > 0 && <ErrorNote>{job.error}</ErrorNote>}
+          {job.changed.length > 0 && (
+            <ul className="plain">
+              {job.changed.map((c) => (
+                <li key={c.bottle_id}><a href={`#/bottle/${c.bottle_id}`}>{c.name}</a> <span className="muted small">· {c.what.join(", ")}</span></li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </Section>
   );

@@ -1,4 +1,4 @@
-import type { AiUsageSummary, AppState, InsightsStatus, BarcodeLookup, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Pour, Scan, Settings, SommelierAnswer, StorageUse, UpdateCheck, User, WishlistInput, WishlistItem } from "../../shared/types";
+import type { RereadPlan, RereadStatus, AiUsageSummary, AppState, InsightsStatus, BarcodeLookup, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Pour, Scan, Settings, SommelierAnswer, StorageUse, UpdateCheck, User, WishlistInput, WishlistItem } from "../../shared/types";
 
 export interface BackupInfo {
   name: string;
@@ -57,6 +57,9 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 export const api = {
   saveAiKey: (key: string) => call<AppState["aiKey"] & { checked: boolean }>("PUT", "/api/ai-key", { key }),
   removeUnusedPhotos: () => call<{ removed: number; bytes: number }>("POST", "/api/storage/remove-unused-photos"),
+  rereadPlan: () => call<RereadPlan>("GET", "/api/reread"),
+  reread: (scope: "other" | "gaps" | "all", research: boolean) => call<RereadStatus>("POST", "/api/reread", { scope, research }),
+  stopReread: () => call<RereadStatus | null>("POST", "/api/reread/stop"),
   storage: () => call<StorageUse>("GET", "/api/storage"),
   updateCheck: (fresh = false) => call<UpdateCheck>("GET", `/api/update-check${fresh ? "?fresh=1" : ""}`),
   aiUsage: () => call<AiUsageSummary[]>("GET", "/api/ai-usage"),

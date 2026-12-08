@@ -12,10 +12,11 @@ import { checkForUpdate } from "./update.js";
 import { cleanBarcode, fetchProductPhoto, lookUpBarcode } from "./barcode.js";
 import { removeUnusedPhotos, storageUse } from "./storage.js";
 import { enqueue, resumeScans } from "./scanqueue.js";
+import { rereadPlan, rereadStatus, startReread, stopReread } from "./reread.js";
 import { insightsStatus, refreshInsights, startInsightsSchedule } from "./insights.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
 import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, pours, ratings, settings, users, wishlist } from "./db.js";
-import type { AppState } from "../shared/types.js";
+import type { AppState, RereadPlan } from "../shared/types.js";
 
 const app = new Hono();
 
@@ -394,6 +395,36 @@ app.post("/api/insights/refresh", (c) => {
   if (!insightsStatus().rated) return c.json({ error: "Rate a few bottles first: the ideas are worked out from your ratings." }, 400);
   refreshInsights();
   return c.json(insightsStatus(), 202);
+});
+
+// ---------- Re-reading labels ----------
+
+const SCOPES = ["other", "gaps", "all"] as const;
+app.get("/api/reread", (c) => {
+  const plans = SCOPES.map((s) => [s, rereadPlan(s)] as const);
+  const scans = aiUsage.summary(30).filter((u) => u.kind === "scan");
+  const usd = scans.map(estimateUsd);
+  const calls = scans.reduce((n, u) => n + u.calls, 0);
+  return c.json<RereadPlan>({
+    counts: Object.fromEntries(plans.map(([s, p]) => [s, p.readable.length])) as RereadPlan["counts"],
+    without_photo: Object.fromEntries(plans.map(([s, p]) => [s, p.without_photo])) as RereadPlan["without_photo"],
+    est_usd_each: calls && usd.every((v) => v != null) ? usd.reduce<number>((n, v) => n + v!, 0) / calls : null,
+    job: rereadStatus(),
+  });
+});
+app.post("/api/reread", async (c) => {
+  if (!aiEnabled()) return c.json({ error: NO_AI }, 503);
+  const body = await bodyOf(c);
+  const scope = SCOPES.find((s) => s === body.scope);
+  if (!scope) return c.json({ error: "Choose which bottles to re-read." }, 400);
+  if (!rereadPlan(scope).readable.length) return c.json({ error: "None of those bottles has a label photo to read." }, 400);
+  const again = body.research !== false;
+  if (!startReread(scope, (id) => { if (again) startResearch(id); })) return c.json({ error: "A re-read is already running." }, 409);
+  return c.json(rereadStatus(), 202);
+});
+app.post("/api/reread/stop", (c) => {
+  stopReread();
+  return c.json(rereadStatus());
 });
 
 // ---------- Backups ----------
