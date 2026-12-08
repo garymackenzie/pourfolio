@@ -93,6 +93,14 @@ export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shar
           Running build <code>{state.version.slice(0, 7)}</code>. If an updater such as Watchtower is set up (see the README), new versions
           install themselves a few minutes after they are released, and the cellar is backed up first whenever an update changes the database.
         </p>
+        {state.tls.mode !== "off" && (
+          <p>
+            HTTPS certificate{state.tls.name ? <> for <code>{state.tls.name}</code></> : null}
+            {state.tls.valid_until ? `, valid until ${new Date(state.tls.valid_until).toLocaleDateString()}` : ""}.{" "}
+            {state.tls.mode === "letsencrypt" ? "It is from Let's Encrypt and renews itself a month before then." : "It is the one supplied to the server."}
+          </p>
+        )}
+        {state.tls.problem && <ErrorNote>{state.tls.problem}</ErrorNote>}
         {state.signInRequired && (
           <button className="btn" onClick={() => api.signOut().then(() => location.reload())}>Sign out on this device</button>
         )}

@@ -1,4 +1,3 @@
-import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
@@ -7,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aiEnabled, askSommelier, explain, MODEL, orderAdvice, researchBottle, scanLabel } from "./ai.js";
 import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
+import { listen, tlsStatus } from "./tls.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
 import { bottles, events, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
 import type { AppState } from "../shared/types.js";
@@ -54,7 +54,7 @@ function startResearch(id: number) {
 
 // ---------- App state & settings ----------
 
-app.get("/api/state", (c) => c.json<AppState>({ settings: settings.get(), aiEnabled: aiEnabled(), model: MODEL, version: process.env.POURFOLIO_VERSION || "dev", signInRequired }));
+app.get("/api/state", (c) => c.json<AppState>({ settings: settings.get(), aiEnabled: aiEnabled(), model: MODEL, version: process.env.POURFOLIO_VERSION || "dev", signInRequired, tls: tlsStatus() }));
 app.put("/api/settings", async (c) => c.json(settings.set(await bodyOf(c))));
 
 // ---------- Bottles ----------
@@ -324,8 +324,7 @@ if (clientDir) {
 }
 
 const port = Number(process.env.PORT ?? 8080);
-serve({ fetch: app.fetch, port }, () => {
-  console.log(`Pourfolio is pouring on http://localhost:${port}`);
+listen(app, port, () => {
   if (!aiEnabled()) console.log("No ANTHROPIC_API_KEY set: label scanning and research are off.");
   startBackupSchedule();
 });

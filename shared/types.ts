@@ -145,6 +145,8 @@ export interface AppState {
   version: string;
   /** Whether this server asks for a password. */
   signInRequired: boolean;
+  /** HTTPS served by Pourfolio itself. */
+  tls: { mode: "off" | "files" | "letsencrypt"; name: string; valid_until: string | null; problem: string };
 }
 
 export interface ScanResult {

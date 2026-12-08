@@ -32,18 +32,19 @@ Watchtower's log is in Container Manager under **Container**, `watchtower`, **Lo
 
 ## HTTPS and remote access
 
-Set `POURFOLIO_PASSWORD` and `POURFOLIO_TRUST_PROXY=true` on the Pourfolio container first.
+Pourfolio serves HTTPS itself (see the README). On a Synology:
 
 1. **A name.** Control Panel, **External Access**, **DDNS**, **Add**. Choose Synology as the
-   provider and pick a hostname, for example `yourname.synology.me`. Leave "Get a certificate
-   from Let's Encrypt" ticked, which also creates the certificate.
-2. **The reverse proxy.** Control Panel, **Login Portal**, **Advanced**, **Reverse Proxy**,
-   **Create**. Source: protocol HTTPS, your hostname, port `443`, and tick **Enable HSTS**.
-   Destination: protocol HTTP, hostname `localhost`, the local port you gave the container.
-3. **The certificate.** Control Panel, **Security**, **Certificate**, **Settings**, and choose the
-   Let's Encrypt certificate for the reverse proxy entry you just made.
-4. **The router.** Forward port `443` to the NAS, and port `80` so DSM can renew the certificate.
-   Forward nothing else: not the container's own port and not DSM's.
+   provider and pick a hostname, for example `yourname.synology.me`. You can untick the
+   certificate option; Pourfolio fetches its own.
+2. **The container.** DSM uses ports 80 and 443 itself, so give the container other local
+   ports, for example `8443` to container port `8080` and `8480` to container port `8000`.
+   In its environment set `POURFOLIO_TLS_DOMAIN` to your hostname and `POURFOLIO_PASSWORD` to a
+   long password.
+3. **The router.** Forward outside port `443` to the NAS's port `8443`, and outside port `80`
+   to the NAS's port `8480`. Forward nothing else.
+4. Open `https://yourname.synology.me`. The first start takes up to a minute while the
+   certificate is fetched; the container's log says how it went.
 
 ## Backups off the NAS
 

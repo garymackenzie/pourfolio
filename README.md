@@ -107,47 +107,56 @@ Things to know:
 
 ### HTTPS and access from outside your home
 
-Pourfolio speaks plain HTTP inside the container; a reverse proxy in front of it provides HTTPS.
-Any will do (Caddy, nginx, Traefik, or the one built into your NAS or router). What it needs:
+Pourfolio can serve HTTPS itself; no reverse proxy is needed. Choose where the certificate
+comes from:
 
-1. **A name** that points at your home, from your own domain or a dynamic DNS service.
-2. **A certificate** for that name. Let's Encrypt is free, and most reverse proxies fetch and
-   renew it themselves.
-3. **A proxy rule** from HTTPS on port 443 for that name to Pourfolio's HTTP port. No special
-   headers or websockets are needed; the proxy should pass `X-Forwarded-For` and
-   `X-Forwarded-Proto`, which they do by default.
-4. **Port 443 forwarded** on your router to the machine running the proxy (and port 80 if the
-   proxy uses it to renew certificates). Forward nothing else, and not Pourfolio's own port.
+**A free Let's Encrypt certificate**, fetched and renewed automatically. You need a domain name
+that points at your home (your own, or one from a dynamic DNS service), and ports 443 and 80
+forwarded on your router to the container.
 
-With Caddy, for example, the whole configuration is:
-
-```
-wine.example.com {
-    reverse_proxy localhost:8080
-}
+```bash
+docker run -d --name pourfolio --restart unless-stopped -p 443:8080 -p 80:8000 -v "$PWD/data:/data" -e POURFOLIO_TLS_DOMAIN=wine.example.com -e POURFOLIO_PASSWORD=a-long-password -e ANTHROPIC_API_KEY=your-key ghcr.io/garymackenzie/pourfolio:latest
 ```
 
-Before opening it up, set these on the Pourfolio container:
+Let's Encrypt checks you control the name by fetching a file over plain HTTP on port 80, so
+that port must reach the container from the internet, both the first time and at each renewal.
+The certificate is kept in the data folder and renewed a month before it runs out. If it cannot
+be fetched, the log and `http://<your-server>/` say why, and Pourfolio tries again every hour.
 
-- `POURFOLIO_PASSWORD` to a long password. Anyone opening the address is asked for it once per
-  device and stays signed in for six months. After 8 wrong passwords an address is locked out
-  for 15 minutes.
-- `POURFOLIO_TRUST_PROXY` = `true`, so the lockout counts the visitor's address and not the
-  reverse proxy's. Only set it when Pourfolio is reachable solely through the proxy.
+**A certificate you supply**, for example from your own certificate authority, or one another
+tool keeps renewed. Mount the files and point at them:
 
-Then open the HTTPS address, sign in, and add it to your home screen again from that address.
-Use it everywhere, at home too. If it does not open from inside your home network, your router
-does not loop back to itself: add the name to your local DNS pointing at the server's local
-address.
+```bash
+docker run -d --name pourfolio --restart unless-stopped -p 443:8080 -p 80:8000 -v "$PWD/data:/data" -v "$PWD/certs:/certs:ro" -e POURFOLIO_TLS_CERT=/certs/fullchain.pem -e POURFOLIO_TLS_KEY=/certs/privkey.pem -e POURFOLIO_PASSWORD=a-long-password ghcr.io/garymackenzie/pourfolio:latest
+```
+
+When the files are replaced, Pourfolio picks up the new certificate within a minute, without a
+restart.
+
+With either, in the container:
+
+| Port | What it serves |
+|---|---|
+| `8080` | the app, over HTTPS |
+| `8000` | plain HTTP: Let's Encrypt's checks, and a redirect to HTTPS for everything else |
 
 Things to know:
 
-- The password is the only thing between the internet and your cellar, so make it long. Profiles
-  have no passwords of their own.
+- **Set `POURFOLIO_PASSWORD`** before forwarding ports. Anyone opening the address is asked for
+  it once per device and stays signed in for six months; after 8 wrong passwords an address is
+  locked out for 15 minutes. It is the only thing between the internet and your cellar, since
+  profiles have no passwords of their own, so make it long.
+- **Use the HTTPS address everywhere**, at home too, and add it to your home screen from that
+  address. If it does not open from inside your home network, your router does not loop back
+  to itself: add the name to your local DNS pointing at the server's local address.
+- **Ports 443 and 80 already taken** on that machine? Publish different host ports and have the
+  router forward 443 and 80 to them. The outside ports must be 443 and 80 for Let's Encrypt; a
+  supplied certificate works on any port.
+- Settings shows the certificate in use and when it runs out.
+- If you would rather put a reverse proxy in front, leave the TLS settings off and set
+  `POURFOLIO_TRUST_PROXY=true` so wrong-password lockouts count the visitor's address.
 - To keep Pourfolio off the public internet entirely, put the server and your phones on a
-  private network such as Tailscale or WireGuard and reach it over that. It is more private,
-  but every phone needs the VPN app running.
-- Scripts can still use HTTP basic auth with the username `pourfolio`.
+  private network such as Tailscale or WireGuard, with a supplied certificate if you want HTTPS.
 
 ## Configuration
 
@@ -155,10 +164,15 @@ Things to know:
 |---|---|
 | `ANTHROPIC_API_KEY` | Enables scanning, research and the sommelier |
 | `POURFOLIO_PASSWORD` | Optional shared password; each device signs in once. Set it before allowing access from outside |
+| `POURFOLIO_TLS_DOMAIN` | Serve HTTPS with a Let's Encrypt certificate for this domain name |
+| `POURFOLIO_TLS_EMAIL` | Optional contact address given to Let's Encrypt |
+| `POURFOLIO_TLS_CERT`, `POURFOLIO_TLS_KEY` | Serve HTTPS with this certificate (full chain) and key file instead |
+| `POURFOLIO_HTTP_PORT` | Plain-HTTP port used alongside HTTPS, default `8000` |
+| `POURFOLIO_ACME_DIRECTORY` | Certificate authority to ask: default Let's Encrypt, `staging` for its test service, or any ACME directory URL |
 | `POURFOLIO_TRUST_PROXY` | Set to `true` behind a reverse proxy, so wrong-password lockouts count the visitor's address |
 | `POURFOLIO_MODEL` | Claude model to use, default `claude-opus-5-5` |
 | `POURFOLIO_DATA` | Data folder, default `./data` (`/data` in Docker) |
-| `PORT` | Default `8080` |
+| `PORT` | Default `8080` (HTTPS when a TLS setting is on) |
 | `POURFOLIO_BACKUP_DIR` | Where automatic backups are kept, default `backups` inside the data folder |
 | `POURFOLIO_BACKUP_HOURS` | Hours between automatic backups, default `24` |
 | `POURFOLIO_BACKUP_KEEP` | How many automatic backups to keep, default `14` |
