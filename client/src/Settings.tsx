@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { api, type BackupStatus, type RestoreResult } from "./api";
 import type { Shared } from "./App";
 import { Avatar, ErrorNote, Section } from "./ui";
 
@@ -88,10 +88,111 @@ export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shar
         )}
       </Section>
 
-      <Section title="Your data">
-        <p>{bottles.length} bottle record{bottles.length === 1 ? "" : "s"}, stored in a single SQLite file on your server.</p>
-        <div className="actions"><a className="btn" href="/api/export">Download everything as JSON</a></div>
-      </Section>
+      <Backups bottles={bottles.length} refresh={refresh} />
     </>
+  );
+}
+
+const KIND = { auto: "Automatic", manual: "Saved by hand", "before-restore": "Before a restore" };
+const size = (n: number) => (n > 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function Backups({ bottles, refresh }: { bottles: number; refresh: () => Promise<void> }) {
+  const [status, setStatus] = useState<BackupStatus | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [done, setDone] = useState<RestoreResult | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const load = () => api.backups().then(setStatus).catch((e) => setError((e as Error).message));
+  useEffect(() => {
+    load();
+  }, []);
+
+  const run = async (label: string, fn: () => Promise<RestoreResult | unknown>, isRestore = false) => {
+    setBusy(label);
+    setError("");
+    setDone(null);
+    try {
+      const result = await fn();
+      if (isRestore) {
+        setDone(result as RestoreResult);
+        await refresh();
+      }
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy("");
+  };
+  const sure = (what: string) =>
+    confirm(`Replace everything in Pourfolio with ${what}?\n\nThe cellar as it is now will be saved first as a "before a restore" backup, so you can undo this.`);
+  const auto = status?.backups.find((b) => b.kind === "auto");
+
+  return (
+    <Section title="Backups">
+      <p>
+        {bottles} bottle record{bottles === 1 ? "" : "s"}. A backup is one zip file holding the whole cellar: every bottle, rating, the history,
+        your fridge layouts and all the photos.
+      </p>
+      <div className="actions">
+        <a className="btn primary" href="/api/backup">Download a backup</a>
+        <button className="btn" disabled={!!busy} onClick={() => picker.current?.click()}>{busy === "file" ? "Restoring…" : "Restore from a file"}</button>
+        <input
+          ref={picker}
+          type="file"
+          accept=".zip,application/zip"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file && sure(`the backup "${file.name}"`)) run("file", () => api.restoreFile(file), true);
+          }}
+        />
+      </div>
+      {done && (
+        <p className="note">
+          Restored {done.bottles} bottle record{done.bottles === 1 ? "" : "s"} from the backup made {when(done.backup_made_at)}. What was here before is
+          saved below as a "before a restore" backup.
+        </p>
+      )}
+      <ErrorNote>{error}</ErrorNote>
+
+      {status && (
+        <>
+          <p className="muted">
+            Pourfolio also saves a backup by itself every {status.everyHours === 24 ? "day" : `${status.everyHours} hours`} and keeps the newest{" "}
+            {status.keep}. {auto ? `The last one was ${when(auto.created_at)}.` : "The first is made shortly after you add a bottle."} They are stored
+            on the server in <code>{status.dir}</code>.
+          </p>
+          {status.lastError && <ErrorNote>The last automatic backup failed: {status.lastError}</ErrorNote>}
+          {status.backups.length > 0 && (
+            <ul className="backups">
+              {status.backups.map((b) => (
+                <li key={b.name}>
+                  <div>
+                    <strong>{when(b.created_at)}</strong>
+                    <span className="muted small"> · {KIND[b.kind]} · {size(b.size)}</span>
+                  </div>
+                  <span className="actions">
+                    <a className="link" href={`/api/backups/${encodeURIComponent(b.name)}`}>Download</a>
+                    <button className="link" disabled={!!busy} onClick={() => sure(`the backup from ${when(b.created_at)}`) && run(b.name, () => api.restoreSaved(b.name), true)}>
+                      {busy === b.name ? "Restoring…" : "Restore"}
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="actions">
+            <button className="btn" disabled={!!busy} onClick={() => run("now", api.backupNow)}>{busy === "now" ? "Saving…" : "Save a backup on the server now"}</button>
+            <a className="link" href="/api/export">Download the data as JSON instead</a>
+          </div>
+          <p className="muted small">
+            Backups kept on the server sit on the same disk as the cellar itself. To survive that disk failing, download one now and then, or
+            point the backup folder at another drive (see the README).
+          </p>
+        </>
+      )}
+    </Section>
   );
 }

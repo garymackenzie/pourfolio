@@ -1,5 +1,24 @@
 import type { AppState, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, ScanResult, Settings, SommelierAnswer, User } from "../../shared/types";
 
+export interface BackupInfo {
+  name: string;
+  kind: "auto" | "manual" | "before-restore";
+  created_at: string;
+  size: number;
+}
+export interface BackupStatus {
+  everyHours: number;
+  keep: number;
+  dir: string;
+  lastError: string;
+  backups: BackupInfo[];
+}
+export interface RestoreResult {
+  bottles: number;
+  backup_made_at: string;
+  safety_backup: string;
+}
+
 export class ApiError extends Error {
   constructor(message: string, public data: Record<string, unknown> = {}) {
     super(message);
@@ -52,6 +71,16 @@ export const api = {
   createLocation: (l: Partial<Location>) => call<Location>("POST", "/api/locations", l),
   updateLocation: (id: number, l: Partial<Location>) => call<Location>("PUT", `/api/locations/${id}`, l),
   deleteLocation: (id: number) => call<{ ok: true }>("DELETE", `/api/locations/${id}`),
+  backups: () => call<BackupStatus>("GET", "/api/backups"),
+  backupNow: () => call<BackupInfo>("POST", "/api/backups"),
+  restoreSaved: (name: string) => call<RestoreResult>("POST", `/api/backups/${encodeURIComponent(name)}/restore`),
+  async restoreFile(file: File): Promise<RestoreResult> {
+    const res = await fetch("/api/restore", { method: "POST", headers: { "Content-Type": "application/zip" }, body: file }).catch(() => null);
+    if (!res) throw new ApiError("Can't reach the Pourfolio server.");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(data.error ?? `Restore failed (${res.status}).`);
+    return data;
+  },
   ask: (question: string, forIds: number[]) => call<SommelierAnswer>("POST", "/api/sommelier", { question, for: forIds }),
   order: (question: string, forIds: number[]) => call<OrderAnswer>("POST", "/api/sommelier", { question, for: forIds, mode: "order" }),
 };

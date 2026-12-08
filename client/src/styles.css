@@ -368,3 +368,9 @@ button.slot.on { border-color: var(--gold); background: color-mix(in srgb, var(-
   .chip-user:not(.quiet) { padding: 4px; }
   .zone-row { grid-template-columns: 1fr 1fr 1fr; }
 }
+
+/* ---------- Backups ---------- */
+.backups { display: grid; }
+.backups li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 16px; padding: 9px 0; border-top: 1px solid var(--line); }
+.backups .actions { gap: 16px; align-items: center; }
+.section .actions { align-items: center; }
