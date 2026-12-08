@@ -9,6 +9,8 @@ import { aiEnabled, askSommelier, checkKey, estimateUsd, explain, MODEL, orderAd
 import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
 import { listen, tlsStatus } from "./tls.js";
 import { checkForUpdate } from "./update.js";
+import { cleanBarcode, lookUpBarcode } from "./barcode.js";
+import { storageUse } from "./storage.js";
 import { enqueue, resumeScans } from "./scanqueue.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
 import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
@@ -71,6 +73,8 @@ app.delete("/api/ai-key", (c) => {
   apiKey.clear();
   return c.json(apiKey.info());
 });
+/** How much room the cellar's data takes on the server. */
+app.get("/api/storage", (c) => c.json(storageUse()));
 /** Is this the newest version? Asked of GitHub at most every ten minutes, or at once with ?fresh=1. */
 app.get("/api/update-check", async (c) => c.json(await checkForUpdate(c.req.query("fresh") === "1")));
 /** What the Claude API calls of the last 30 days used, per kind of call, with an estimated cost. */
@@ -266,6 +270,15 @@ app.get("/photos/:file", (c) => {
     "Content-Type": "image/jpeg",
     "Cache-Control": "private, max-age=31536000, immutable",
   });
+});
+
+// ---------- Barcodes ----------
+
+/** Look a barcode up in Open Food Facts. It is free and uses no Claude API credit. */
+app.get("/api/barcode/:code", async (c) => {
+  const code = cleanBarcode(c.req.param("code"));
+  if (!code) return c.json({ error: "A barcode has 8 to 14 digits. Check the number printed under the bars." }, 400);
+  return c.json(await lookUpBarcode(code));
 });
 
 // ---------- Locations ----------

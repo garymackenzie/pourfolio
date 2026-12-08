@@ -172,6 +172,8 @@ export function App() {
     <>
       <ProfileSwitch users={users} me={me} onPick={setMe} onCreated={onCreated} />
       <main className="page">
+        {/* The cellar page carries the name large; every other page carries it small. */}
+        {view.type !== Cellar && <a className="brand" href="#/" aria-label="Pourfolio: back to the cellar">Pourfolio</a>}
         {error && <ErrorNote>{error}</ErrorNote>}
         {outdated && (
           <p className="note">
