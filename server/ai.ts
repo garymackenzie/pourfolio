@@ -5,7 +5,7 @@ import { betaZodOutputFormat, betaZodTool } from "@anthropic-ai/sdk/helpers/beta
 import { z } from "zod";
 import { SCAN_FIELDS, type AiUsage, type Bottle, type OrderAnswer, type Research, type ScanField, type ScanResult, type Settings, type SommelierAnswer, type User } from "../shared/types.js";
 
-export const MODEL = process.env.POURFOLIO_MODEL ?? "claude-opus-5-5";
+export const MODEL = process.env.POURFOLIO_MODEL ?? "claude-sonnet-5-5";
 export const aiEnabled = () => apiKey.get() !== "";
 
 // One client per key, so a key changed in Settings takes effect on the next request.
