@@ -88,4 +88,7 @@ ALTER TABLE locations ADD COLUMN alternating INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE locations ADD COLUMN zones TEXT NOT NULL DEFAULT '[]';
 UPDATE bottles SET slot_width = 2 WHERE lower(style) LIKE '%spark%' OR lower(style) LIKE '%champ%';
 `,
+  `
+ALTER TABLE bottles ADD COLUMN more_photos TEXT NOT NULL DEFAULT '[]';
+`,
 ];

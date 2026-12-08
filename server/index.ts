@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { apiKey } from "./apikey.js";
-import { aiEnabled, askSommelier, checkKey, explain, MODEL, orderAdvice, researchBottle, scanLabel } from "./ai.js";
+import { aiEnabled, askSommelier, checkKey, explain, MODEL, orderAdvice, researchBottle, scanLabels } from "./ai.js";
 import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
 import { listen, tlsStatus } from "./tls.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
@@ -113,8 +113,7 @@ app.put("/api/bottles/:id", async (c) => {
 app.delete("/api/bottles/:id", (c) => {
   const doomed = bottles.get(idOf(c));
   if (doomed) events.log(who(c), "removed", doomed, "deleted the record");
-  const photo = bottles.remove(idOf(c));
-  if (photo) fs.rm(path.join(PHOTO_DIR, path.basename(photo)), { force: true }, () => {});
+  for (const photo of bottles.remove(idOf(c))) fs.rm(path.join(PHOTO_DIR, path.basename(photo)), { force: true }, () => {});
   return c.json({ ok: true });
 });
 
@@ -194,20 +193,35 @@ app.delete("/api/placements/:id", (c) => {
 
 // ---------- Scan ----------
 
+const JPEG = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/;
+const MAX_SCAN_PHOTOS = 4;
+
+/** Read one or more photos of the same bottle (front label, back label). The photos are kept either way. */
 app.post("/api/scan", async (c) => {
   if (!aiEnabled()) return c.json({ error: NO_AI }, 503);
-  const { image } = await bodyOf(c);
-  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(image ?? ""));
-  if (!m) return c.json({ error: "Expected a JPEG photo." }, 400);
-  if (m[1].length > 8_000_000) return c.json({ error: "That photo is too large." }, 413);
-  const photo = `${randomUUID()}.jpg`;
-  fs.writeFileSync(path.join(PHOTO_DIR, photo), Buffer.from(m[1], "base64"));
+  const body = await bodyOf(c);
+  const images: unknown[] = Array.isArray(body.images) ? body.images : body.image ? [body.image] : [];
+  if (!images.length) return c.json({ error: "Expected at least one JPEG photo." }, 400);
+  if (images.length > MAX_SCAN_PHOTOS) return c.json({ error: `Up to ${MAX_SCAN_PHOTOS} photos of one bottle can be read at once.` }, 400);
+  const data: string[] = [];
+  for (const image of images) {
+    const m = JPEG.exec(String(image ?? ""));
+    if (!m) return c.json({ error: "Expected JPEG photos." }, 400);
+    if (m[1].length > 8_000_000) return c.json({ error: "One of those photos is too large." }, 413);
+    data.push(m[1]);
+  }
+  const files = data.map((d) => {
+    const name = `${randomUUID()}.jpg`;
+    fs.writeFileSync(path.join(PHOTO_DIR, name), Buffer.from(d, "base64"));
+    return name;
+  });
+  const [photo, ...more_photos] = files;
   try {
-    return c.json({ photo, ...(await scanLabel(m[1])) });
+    return c.json({ photo, more_photos, ...(await scanLabels(data)) });
   } catch (err) {
-    // Keep the photo so the bottle can still be added by hand.
+    // Keep the photos so the bottle can still be added by hand.
     console.error("scan failed:", err);
-    return c.json({ error: explain(err), photo }, 502);
+    return c.json({ error: explain(err), photo, more_photos }, 502);
   }
 });
 

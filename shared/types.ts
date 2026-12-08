@@ -57,6 +57,8 @@ export interface Bottle {
   added_by: number | null;
   ratings: UserRating[];
   photo: string;
+  /** Further photos of the same bottle, such as the back label. */
+  more_photos: string[];
   research: Research | null;
   research_status: "none" | "pending" | "done" | "error";
   research_error: string;
@@ -151,9 +153,19 @@ export interface AppState {
   tls: { mode: "off" | "files" | "letsencrypt"; name: string; valid_until: string | null; problem: string };
 }
 
+/** Where a scanned field's value came from. */
+export type FieldSource = "label" | "lookup";
+export const SCAN_FIELDS = ["name", "producer", "vintage", "style", "varietals", "region", "country", "abv", "volume_ml"] as const;
+export type ScanField = (typeof SCAN_FIELDS)[number];
+
 export interface ScanResult {
+  /** The first photo, shown as the bottle's picture. */
   photo: string;
+  /** Any further photos (back label, neck). */
+  more_photos: string[];
   draft: BottleInput;
+  /** For each field that was filled in: read from a label, or looked up / worked out. */
+  sources: Partial<Record<ScanField, FieldSource>>;
   confidence: "high" | "medium" | "low";
   unsure: string;
 }

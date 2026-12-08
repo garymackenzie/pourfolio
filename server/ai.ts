@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { apiKey } from "./apikey.js";
 import { betaZodOutputFormat, betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import type { Bottle, OrderAnswer, Research, ScanResult, Settings, SommelierAnswer, User } from "../shared/types.js";
+import { SCAN_FIELDS, type Bottle, type OrderAnswer, type Research, type ScanField, type ScanResult, type Settings, type SommelierAnswer, type User } from "../shared/types.js";
 
 export const MODEL = process.env.POURFOLIO_MODEL ?? "claude-opus-5-5";
 export const aiEnabled = () => apiKey.get() !== "";
@@ -44,48 +44,91 @@ export function explain(err: unknown): string {
 
 // ---------- Label scan ----------
 
+const Source = z.enum(["label", "lookup", "blank"]);
 const ScanSchema = z.object({
   category: z.enum(["wine", "beer", "cider", "other"]),
   name: z.string().describe("The wine/beer/cider name as a person would say it, without the producer or vintage"),
   producer: z.string().describe("Winery, brewery or cidery. Empty if not identifiable"),
-  vintage: z.number().int().nullable().describe("Year on the label, null for non-vintage or if absent"),
+  vintage: z.number().int().nullable().describe("Year printed on a label. Null for non-vintage or if no label shows it; never looked up"),
   style: z.string().describe('Short style, e.g. "Red", "White", "Rosé", "Sparkling", "IPA", "Stout", "Dry cider"'),
-  varietals: z.array(z.string()).describe("Grapes, hops or apple varieties, if printed or firmly implied by the appellation"),
+  varietals: z.array(z.string()).describe("Grapes, hops or apple varieties"),
   region: z.string().describe("Appellation or region, most specific first"),
   country: z.string(),
-  abv: z.number().nullable().describe("Alcohol percent if printed"),
-  volume_ml: z.number().int().nullable().describe("Bottle or can size in millilitres if printed"),
+  abv: z.number().nullable().describe("Alcohol percent"),
+  volume_ml: z.number().int().nullable().describe("Bottle or can size in millilitres. Only if printed"),
+  sources: z
+    .object(Object.fromEntries(SCAN_FIELDS.map((f) => [f, Source])) as Record<ScanField, typeof Source>)
+    .describe(
+      'For each field, where its value came from. "label": the value is printed on a label in the photos. "lookup": it is not printed; you worked it out from what is printed or found it by searching. "blank": you left the field empty.',
+    ),
   confidence: z.enum(["high", "medium", "low"]),
-  unsure: z.string().describe("One short sentence on anything you could not read or had to guess. Empty if nothing"),
+  unsure: z.string().describe("One short sentence on anything you could not read, could not find, or are not sure of. Empty if nothing"),
 });
 
-const SCAN_SYSTEM = `You read photos of drink labels for a personal cellar app that catalogues wine, beer and cider.
-Report what is printed on the label, plus what follows firmly from it (for example, a Chablis is Chardonnay from Burgundy, France).
-Leave a field empty or null when the label does not show it and it cannot be firmly inferred: the owner will correct the form by hand, and a blank is easier to spot than a wrong guess.
-Keep the original spelling and accents of names.`;
+const SCAN_SYSTEM = `You fill in the details of one bottle or can for a personal cellar app that catalogues wine, beer and cider. You are given one or more photos of the same bottle: usually the front label, sometimes also the back label or neck.
 
-export async function scanLabel(jpegBase64: string): Promise<Omit<ScanResult, "photo">> {
-  const res = await client().beta.messages.parse({
+Work in two passes.
+1. Read every photo and take down what is printed: back labels often carry the grapes, alcohol, size, region and importer that the front leaves out. Keep the original spelling and accents of names.
+2. For fields no label shows, fill them in when you can do so reliably. Some follow firmly from what is printed (a Chablis is Chardonnay from Burgundy, France). For the rest, search the web for this exact product, using the producer, name and vintage you read, and use what the producer's own page or reputable retailers say about it: typically the grapes or blend, region, country, style and alcohol.
+
+Never look up or guess the vintage or the bottle size: those describe the bottle in the owner's hand, so they come from a label or stay empty. If the photos do not identify the product well enough to search for it, do not search; leave the unknown fields empty. A blank is better than a wrong guess: the owner checks the form before saving.
+
+Mark each field's source honestly as "label", "lookup" or "blank". The owner sees looked-up fields in a different colour so they know which ones to double-check. When you are done, call save_details once.`;
+
+export interface ScanOutput {
+  draft: ScanResult["draft"];
+  sources: ScanResult["sources"];
+  confidence: ScanResult["confidence"];
+  unsure: string;
+}
+
+/** Read one or more photos of the same bottle, then look up what the labels do not say. */
+export async function scanLabels(jpegsBase64: string[]): Promise<ScanOutput> {
+  const filed: { out?: z.infer<typeof ScanSchema> } = {};
+  const save = betaZodTool({
+    name: "save_details",
+    description: "File the details of this bottle. Call once, when finished.",
+    inputSchema: ScanSchema,
+    run: (input) => {
+      filed.out = input;
+      return "Saved.";
+    },
+  });
+  const final = await client().beta.messages.toolRunner({
     model: MODEL,
-    max_tokens: 4000,
+    max_tokens: 8000,
+    max_iterations: 6,
     ...FALLBACK,
     system: SCAN_SYSTEM,
-    output_config: { effort: "low", format: betaZodOutputFormat(ScanSchema) },
+    output_config: { effort: "low" },
+    tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 3 }, save],
     messages: [
       {
         role: "user",
         content: [
-          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpegBase64 } },
-          { type: "text", text: "Identify this bottle or can." },
+          ...jpegsBase64.flatMap((data, i) => [
+            { type: "text" as const, text: `Photo ${i + 1} of ${jpegsBase64.length}:` },
+            { type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data } },
+          ]),
+          { type: "text" as const, text: "Fill in the details of this bottle or can." },
         ],
       },
     ],
   });
-  if (res.stop_reason === "refusal") throw new Error("The model declined to read this photo.");
-  const out = res.parsed_output;
-  if (!out) throw new Error("Could not read the label. Try a sharper photo, or enter the details by hand.");
-  const { confidence, unsure, ...draft } = out;
-  return { draft, confidence, unsure };
+  const out = filed.out;
+  if (!out) {
+    if (final.stop_reason === "refusal") throw new Error("The model declined to read this photo.");
+    throw new Error("Could not read the label. Try a sharper photo, or enter the details by hand.");
+  }
+  const { confidence, unsure, sources: claimed, ...draft } = out;
+  // Only report a source for fields that actually have a value.
+  const sources: ScanResult["sources"] = {};
+  for (const f of SCAN_FIELDS) {
+    const v = draft[f];
+    const filled = Array.isArray(v) ? v.length > 0 : v !== null && v !== "";
+    if (filled) sources[f] = claimed[f] === "label" ? "label" : "lookup";
+  }
+  return { draft, sources, confidence, unsure };
 }
 
 // ---------- Research ----------

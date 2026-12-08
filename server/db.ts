@@ -79,6 +79,7 @@ function toBottle(r: Row, ratings: UserRating[] = []): Bottle {
   return {
     ...(rest as unknown as Bottle),
     varietals: JSON.parse((r.varietals as string) || "[]"),
+    more_photos: JSON.parse((r.more_photos as string) || "[]"),
     research: r.research ? (JSON.parse(r.research as string) as Research) : null,
     ratings,
   };
@@ -128,6 +129,7 @@ const WRITABLE: Record<keyof BottleInput, (v: unknown) => unknown> = {
   notes: str,
   slot_width: (v) => (int(v) === 2 ? 2 : 1),
   photo: (v) => path.basename(str(v)),
+  more_photos: (v) => JSON.stringify(Array.isArray(v) ? v.map((p) => path.basename(str(p))).filter(Boolean).slice(0, 5) : []),
 };
 
 function coerce(input: BottleInput): Record<string, unknown> {
@@ -177,10 +179,11 @@ export const bottles = {
     placements.trim(id, after.quantity);
     return after;
   },
-  remove(id: number): string {
-    const photo = (db.prepare("SELECT photo FROM bottles WHERE id = ?").get(id) as { photo?: string } | undefined)?.photo;
+  /** Delete a bottle; returns the photo files that belonged to it. */
+  remove(id: number): string[] {
+    const b = this.get(id);
     db.prepare("DELETE FROM bottles WHERE id = ?").run(id);
-    return photo ?? "";
+    return b ? [b.photo, ...b.more_photos].filter(Boolean) : [];
   },
   setResearchStatus(id: number, status: Bottle["research_status"], error = "") {
     db.prepare("UPDATE bottles SET research_status = ?, research_error = ? WHERE id = ?").run(status, error, id);

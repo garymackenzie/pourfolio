@@ -104,3 +104,11 @@ test("suggestions pick the zone nearest the bottle's ideal temperature", () => {
   assert.equal(flagged[0].to.zone!.temp_c, 13);
   assert.notEqual(neckOut(only[0], 1, 1), neckOut(only[0], 1, 2));
 });
+
+test("a bottle keeps its extra label photos, and deleting it reports every photo file", () => {
+  const b = bottles.create({ name: "Two labels", photo: "front-1.jpg", more_photos: ["back-1.jpg", "../../etc/neck-1.jpg", ""] });
+  assert.deepEqual(b.more_photos, ["back-1.jpg", "neck-1.jpg"]);
+  assert.deepEqual(bottles.get(b.id)!.more_photos, ["back-1.jpg", "neck-1.jpg"]);
+  assert.deepEqual(bottles.create({ name: "One label", photo: "only.jpg" }).more_photos, []);
+  assert.deepEqual(bottles.remove(b.id), ["front-1.jpg", "back-1.jpg", "neck-1.jpg"]);
+});
