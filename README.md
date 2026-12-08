@@ -13,7 +13,8 @@ It runs as one small container with a SQLite file, and installs to your phone's 
 
 - **Scan a label** with your phone camera, front and back if you like. Pourfolio reads what is
   printed, looks up what the labels leave out, and colours each field by where it came from so
-  you know what to check before saving.
+  you know what to check before saving. Labels are read in the background, so you can scan a
+  whole case one bottle after another and check them when they are ready.
 - **Research** each bottle with web search: ratings by source, pairings, origin, serving advice,
   drinking window, typical price and retailers in your country, checking your favourite shops first.
 - **A drawing of your fridge**: say how many shelves and slots per shelf it has (and which shelves

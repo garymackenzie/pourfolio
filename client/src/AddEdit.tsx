@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { Bottle, BottleInput, Category, FieldSource, Location, ScanField, ScanResult } from "../../shared/types";
-import { api, ApiError, photoToJpeg } from "./api";
+import { api, photoToJpeg } from "./api";
 import type { Shared } from "./App";
 import { isSlotted, isSparkling } from "../../shared/placement";
 import { ErrorNote, go } from "./ui";
@@ -170,10 +170,61 @@ function BottleForm({
 
 const MAX_PHOTOS = 4;
 
-export function Add({ state, locations, refresh }: Shared) {
-  const [step, setStep] = useState<"start" | "photos" | "reading" | "form">("start");
+/** The scans in hand: being read, ready to check, or failed. */
+function ScanQueue({ scans, refresh }: Pick<Shared, "scans" | "refresh">) {
+  const [error, setError] = useState("");
+  if (!scans.length) return null;
+  const act = (fn: () => Promise<unknown>) => fn().then(refresh, (e) => setError((e as Error).message));
+  const reading = scans.filter((s) => s.status === "reading").length;
+  return (
+    <section className="queue" aria-label="Scanned bottles">
+      <h2>{reading ? `Reading ${reading} ${reading === 1 ? "label" : "labels"}…` : "Scanned and waiting for you"}</h2>
+      <ul>
+        {scans.map((s) => {
+          const d = s.result?.draft;
+          const name = [d?.producer, d?.name, d?.vintage].filter(Boolean).join(" ");
+          return (
+            <li key={s.id} className={s.status}>
+              <img src={`/photos/${s.photo}`} alt="" />
+              <div>
+                {s.status === "reading" && <p className="busy-text">Reading the label…</p>}
+                {s.status === "ready" && (
+                  <>
+                    <p className="name">{name || "Label read"}</p>
+                    <a className="btn primary" href={`#/add/scan/${s.id}`}>Check and save</a>
+                  </>
+                )}
+                {s.status === "failed" && (
+                  <>
+                    <p className="small">{s.error || "Could not read this label."}</p>
+                    <div className="row">
+                      <button className="btn" onClick={() => act(() => api.retryScan(s.id))}>Try again</button>
+                      <a className="btn" href={`#/add/scan/${s.id}`}>Enter by hand</a>
+                    </div>
+                  </>
+                )}
+              </div>
+              <button
+                className="link discard"
+                aria-label={`Discard ${name || "this scan"}`}
+                onClick={() => confirm("Discard this scan and its photos?") && act(() => api.removeScan(s.id))}
+              >
+                Discard
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <ErrorNote>{error}</ErrorNote>
+    </section>
+  );
+}
+
+export function Add({ state, locations, scans, refresh, scanId }: Shared & { scanId?: number }) {
+  const [step, setStep] = useState<"start" | "photos" | "sending" | "form">("start");
   const [photos, setPhotos] = useState<string[]>([]);
-  const [scan, setScan] = useState<Partial<ScanResult>>({});
+  const [saved, setSaved] = useState<{ photo?: string; more_photos?: string[] }>({});
+  const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
@@ -190,22 +241,26 @@ export function Add({ state, locations, refresh }: Shared) {
     }
   };
 
-  const read = async () => {
+  // With label reading on, the photos go off to be read and the next bottle can be scanned straight away.
+  const send = async () => {
     setError("");
-    setStep("reading");
+    setStep("sending");
     try {
-      if (state.aiEnabled) setScan(await api.scan(photos));
-      else {
-        const saved = await Promise.all(photos.map((p) => api.uploadPhoto(p)));
-        setScan({ photo: saved[0].photo, more_photos: saved.slice(1).map((x) => x.photo) });
+      if (state.aiEnabled) {
+        await api.startScan(photos);
+        await refresh();
+        setPhotos([]);
+        setSent(true);
+        setStep("start");
+      } else {
+        const files = await Promise.all(photos.map((p) => api.uploadPhoto(p)));
+        setSaved({ photo: files[0].photo, more_photos: files.slice(1).map((x) => x.photo) });
+        setStep("form");
       }
     } catch (e) {
-      // The server keeps the photos even when reading them fails.
-      const kept = e instanceof ApiError ? e.data : {};
-      setScan({ photo: kept.photo as string | undefined, more_photos: (kept.more_photos as string[] | undefined) ?? [] });
-      setError(`${(e as Error).message} You can fill in the details by hand.`);
+      setError((e as Error).message);
+      setStep("photos");
     }
-    setStep("form");
   };
 
   const pickers = (
@@ -215,30 +270,68 @@ export function Add({ state, locations, refresh }: Shared) {
     </>
   );
 
+  // Checking one scan that has been read (or filling in one that could not be).
+  if (scanId != null) {
+    const scan = scans.find((s) => s.id === scanId);
+    if (!scan) return <p className="muted pad">That scan has already been saved or discarded. <a className="link" href="#/add">Back to adding</a></p>;
+    const all = [scan.photo, ...scan.more_photos];
+    const r = scan.result;
+    return (
+      <>
+        <header className="masthead"><h1>{r ? "Check the details" : "Add a bottle"}</h1></header>
+        <div className="scan-previews">{all.map((p, i) => <img key={p} className="scan-preview" src={`/photos/${p}`} alt={`Label photo ${i + 1}`} />)}</div>
+        {r && (r.confidence !== "high" || r.unsure) && <p className="note">{r.unsure || "Some of this was hard to read."} Have a look before saving.</p>}
+        {scan.status === "failed" && <ErrorNote>{`${scan.error} You can fill in the details by hand.`}</ErrorNote>}
+        {scan.status === "reading" ? (
+          <p className="note busy">Still reading this label. The details will appear here in a moment. <a className="link" href="#/add">Back to scanning</a></p>
+        ) : (
+        <BottleForm
+          initial={{ ...r?.draft, photo: scan.photo, more_photos: scan.more_photos }}
+          sources={r?.sources}
+          locations={locations}
+          defaultCurrency={state.settings.currency}
+          submitLabel="Save and look it up"
+          onCancel={() => go("/add")}
+          onSubmit={async (b) => {
+            const created = await api.createBottle(b);
+            await api.removeScan(scan.id);
+            await refresh();
+            // More waiting? Back to the list. Otherwise show the bottle just saved.
+            go(scans.some((s) => s.id !== scan.id) ? "/add" : `/b/${created.id}`);
+          }}
+        />
+        )}
+      </>
+    );
+  }
+
   if (step === "start") {
     return (
       <>
         <header className="masthead"><h1>Add a bottle</h1></header>
         <div className="add-start">
+          {sent && <p className="note">Sent. It is being read in the background, so you can scan the next one now.</p>}
           <button className="btn primary big" onClick={() => camera.current?.click()}>
-            {state.aiEnabled ? "Scan a label" : "Take a photo"}
+            {state.aiEnabled ? (scans.length || sent ? "Scan another label" : "Scan a label") : "Take a photo"}
           </button>
           <button className="btn big" onClick={() => library.current?.click()}>Choose a photo</button>
           <button className="btn big" onClick={() => setStep("form")}>Enter by hand</button>
           {pickers}
           <p className="muted">
             {state.aiEnabled
-              ? "Start with the front label, square and in focus. You can add the back label too; Pourfolio reads them together and looks up what they don't say."
+              ? "Start with the front label, square and in focus. You can add the back label too. Labels are read in the background, so you can scan a whole case one after another and check them afterwards."
               : "Label reading is off because no Anthropic API key has been added in Settings. Photos are still saved with the bottle."}
           </p>
           <ErrorNote>{error}</ErrorNote>
         </div>
+        <ScanQueue scans={scans} refresh={refresh} />
       </>
     );
   }
 
-  if (step === "photos") {
+  if (step === "photos" || step === "sending") {
     const full = photos.length >= MAX_PHOTOS;
+    const busy = step === "sending";
     return (
       <>
         <header className="masthead"><h1>{photos.length === 1 ? "Add the back label?" : `${photos.length} photos`}</h1></header>
@@ -247,15 +340,15 @@ export function Add({ state, locations, refresh }: Shared) {
             {photos.map((p, i) => (
               <li key={i}>
                 <img src={p} alt={`Photo ${i + 1}`} />
-                <button className="link" onClick={() => { const rest = photos.filter((_, j) => j !== i); setPhotos(rest); if (!rest.length) setStep("start"); }}>Remove</button>
+                <button className="link" disabled={busy} onClick={() => { const rest = photos.filter((_, j) => j !== i); setPhotos(rest); if (!rest.length) setStep("start"); }}>Remove</button>
               </li>
             ))}
           </ul>
-          <button className="btn primary big" onClick={read}>
-            {state.aiEnabled ? (photos.length === 1 ? "Read this label" : "Read these labels") : "Continue"}
+          <button className="btn primary big" disabled={busy} onClick={send}>
+            {busy ? "Sending…" : state.aiEnabled ? (photos.length === 1 ? "Read this label" : "Read these labels") : "Continue"}
           </button>
-          {!full && <button className="btn big" onClick={() => camera.current?.click()}>Photograph another side</button>}
-          {!full && <button className="btn big" onClick={() => library.current?.click()}>Choose another photo</button>}
+          {!full && <button className="btn big" disabled={busy} onClick={() => camera.current?.click()}>Photograph another side</button>}
+          {!full && <button className="btn big" disabled={busy} onClick={() => library.current?.click()}>Choose another photo</button>}
           {pickers}
           <p className="muted">
             {full
@@ -268,30 +361,14 @@ export function Add({ state, locations, refresh }: Shared) {
     );
   }
 
-  if (step === "reading") {
-    return (
-      <div className="reading">
-        <img src={photos[0]} alt="The photo being read" />
-        <p className="note busy">
-          {state.aiEnabled ? "Reading the label and looking up what it doesn't say. This can take half a minute…" : "Saving the photo…"}
-        </p>
-      </div>
-    );
-  }
-
   return (
     <>
-      <header className="masthead"><h1>{scan.draft ? "Check the details" : "Add a bottle"}</h1></header>
+      <header className="masthead"><h1>Add a bottle</h1></header>
       {photos.length > 0 && (
         <div className="scan-previews">{photos.map((p, i) => <img key={i} className="scan-preview" src={p} alt={`Label photo ${i + 1}`} />)}</div>
       )}
-      {scan.draft && (scan.confidence !== "high" || scan.unsure) && (
-        <p className="note">{scan.unsure || "Some of this was hard to read."} Have a look before saving.</p>
-      )}
-      <ErrorNote>{error}</ErrorNote>
       <BottleForm
-        initial={{ ...scan.draft, photo: scan.photo ?? "", more_photos: scan.more_photos ?? [] }}
-        sources={scan.sources}
+        initial={{ photo: saved.photo ?? "", more_photos: saved.more_photos ?? [] }}
         locations={locations}
         defaultCurrency={state.settings.currency}
         submitLabel={state.aiEnabled ? "Save and look it up" : "Save"}

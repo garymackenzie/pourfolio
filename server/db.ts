@@ -3,7 +3,7 @@ import { MIGRATIONS } from "./migrations.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fits, isSparkling } from "../shared/placement.js";
-import type { Bottle, BottleInput, Event, Location, Placement, Pour, Research, Settings, User, UserRating, Zone, AiUsage, AiUsageSummary } from "../shared/types.js";
+import type { Bottle, BottleInput, Event, Location, Placement, Pour, Research, Settings, User, UserRating, Zone, AiUsage, AiUsageSummary, Scan } from "../shared/types.js";
 
 export const DATA_DIR = path.resolve(process.env.POURFOLIO_DATA ?? "data");
 export const PHOTO_DIR = path.join(DATA_DIR, "photos");
@@ -390,6 +390,44 @@ export const aiUsage = {
          FROM ai_usage WHERE at >= datetime('now', ?) GROUP BY kind, model ORDER BY kind, model`,
       )
       .all(`-${Math.max(1, Math.round(days))} days`) as AiUsageSummary[];
+  },
+};
+
+const toScan = (r: Record<string, unknown>): Scan => ({
+  ...(r as unknown as Scan),
+  more_photos: JSON.parse((r.more_photos as string) || "[]"),
+  result: r.result ? JSON.parse(r.result as string) : null,
+});
+
+/** Label photos read in the background. A scan lasts until it is saved as a bottle or discarded. */
+export const scans = {
+  list(): Scan[] {
+    return (db.prepare("SELECT * FROM scans ORDER BY id").all() as Record<string, unknown>[]).map(toScan);
+  },
+  get(id: number): Scan | null {
+    const r = db.prepare("SELECT * FROM scans WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+    return r ? toScan(r) : null;
+  },
+  create(photo: string, more_photos: string[]): Scan {
+    const { lastInsertRowid } = db.prepare("INSERT INTO scans (photo, more_photos) VALUES (?, ?)").run(photo, JSON.stringify(more_photos));
+    return this.get(Number(lastInsertRowid))!;
+  },
+  reading(id: number) {
+    db.prepare("UPDATE scans SET status = 'reading', error = '' WHERE id = ?").run(id);
+  },
+  ready(id: number, result: NonNullable<Scan["result"]>) {
+    db.prepare("UPDATE scans SET status = 'ready', result = ?, error = '' WHERE id = ?").run(JSON.stringify(result), id);
+  },
+  failed(id: number, error: string) {
+    db.prepare("UPDATE scans SET status = 'failed', error = ? WHERE id = ?").run(error, id);
+  },
+  /** Forget a scan. Returns the photo files that no bottle uses, for the caller to delete. */
+  remove(id: number): string[] {
+    const scan = this.get(id);
+    db.prepare("DELETE FROM scans WHERE id = ?").run(id);
+    if (!scan) return [];
+    const used = db.prepare("SELECT 1 FROM bottles WHERE photo = ? OR more_photos LIKE ? LIMIT 1");
+    return [scan.photo, ...scan.more_photos].filter((f) => f && !used.get(f, `%"${f}"%`));
   },
 };
 
