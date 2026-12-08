@@ -190,6 +190,26 @@ export interface OrderAnswer {
   new_picks: { name: string; producer: string; vintage: string; style: string; why: string; retailer: string; url: string; price: string }[];
 }
 
+/** A bottle the household wants to buy. Not stock: it becomes a bottle when it arrives. */
+export interface WishlistItem {
+  id: number;
+  name: string;
+  producer: string;
+  /** As written, e.g. "2021" or "NV". */
+  vintage: string;
+  style: string;
+  /** Why it is wanted, or anything else worth remembering. */
+  note: string;
+  /** Where it was seen for sale. */
+  retailer: string;
+  /** As seen, e.g. "£18.50" or "about $30". */
+  price: string;
+  url: string;
+  added_by: number | null;
+  created_at: string;
+}
+export type WishlistInput = Partial<Omit<WishlistItem, "id" | "added_by" | "created_at">>;
+
 /** One call to the Claude API (which may be several requests), as billed. */
 export interface AiUsage {
   id: number;

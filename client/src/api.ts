@@ -1,4 +1,4 @@
-import type { AiUsageSummary, AppState, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Scan, Settings, SommelierAnswer, UpdateCheck, User } from "../../shared/types";
+import type { AiUsageSummary, AppState, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Scan, Settings, SommelierAnswer, UpdateCheck, User, WishlistInput, WishlistItem } from "../../shared/types";
 
 export interface BackupInfo {
   name: string;
@@ -65,13 +65,18 @@ export const api = {
   saveSettings: (s: Partial<Settings>) => call<Settings>("PUT", "/api/settings", s),
   bottles: () => call<Bottle[]>("GET", "/api/bottles"),
   bottle: (id: number) => call<{ bottle: Bottle; events: Event[] }>("GET", `/api/bottles/${id}`),
-  createBottle: (b: BottleInput) => call<Bottle>("POST", "/api/bottles", b),
+  /** Save a new bottle. If it came off the wishlist, say which entry, and the server removes it. */
+  createBottle: (b: BottleInput, fromWishlist?: number) => call<Bottle>("POST", "/api/bottles", fromWishlist == null ? b : { ...b, from_wishlist: fromWishlist }),
   updateBottle: (id: number, b: BottleInput) => call<Bottle>("PUT", `/api/bottles/${id}`, b),
   deleteBottle: (id: number) => call<{ ok: true }>("DELETE", `/api/bottles/${id}`),
   research: (id: number) => call<Bottle>("POST", `/api/bottles/${id}/research`),
   pour: (id: number, rating: number | null, note: string, placement_id?: number, sure = false) =>
     call<Bottle>("POST", `/api/bottles/${id}/pour`, { rating, note, placement_id, sure }),
   rate: (id: number, rating: number | null, note = "") => call<Bottle>("PUT", `/api/bottles/${id}/rating`, { rating, note }),
+  wishlist: () => call<WishlistItem[]>("GET", "/api/wishlist"),
+  addWish: (w: WishlistInput) => call<WishlistItem>("POST", "/api/wishlist", w),
+  updateWish: (id: number, w: WishlistInput) => call<WishlistItem>("PUT", `/api/wishlist/${id}`, w),
+  removeWish: (id: number) => call<{ ok: true }>("DELETE", `/api/wishlist/${id}`),
   users: () => call<User[]>("GET", "/api/users"),
   createUser: (name: string) => call<User>("POST", "/api/users", { name }),
   events: () => call<Event[]>("GET", "/api/events"),

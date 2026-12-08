@@ -4,6 +4,7 @@ import { api, photoToJpeg } from "./api";
 import type { Shared } from "./App";
 import { isSlotted, isSparkling } from "../../shared/placement";
 import { ErrorNote, go } from "./ui";
+import { bottleToWish, wishToBottle } from "./Wishlist";
 
 type Draft = BottleInput & { varietalsText?: string };
 
@@ -14,6 +15,7 @@ function BottleForm({
   defaultCurrency,
   submitLabel,
   onSubmit,
+  onWish,
   onCancel,
 }: {
   initial: Draft;
@@ -23,6 +25,8 @@ function BottleForm({
   defaultCurrency: string;
   submitLabel: string;
   onSubmit: (b: BottleInput) => Promise<void>;
+  /** When given, the form also offers to put the bottle on the wishlist instead of saving it. */
+  onWish?: (b: BottleInput) => Promise<void>;
   onCancel: () => void;
 }) {
   const [d, setD] = useState<Draft>({
@@ -61,22 +65,26 @@ function BottleForm({
   const loc = locations.find((l) => l.id === Number(d.location_id));
   const grapes = d.category === "beer" ? "Hops / malts" : d.category === "cider" ? "Apples" : "Grapes";
 
+  const send = async (to: (b: BottleInput) => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    const { varietalsText, ...rest } = d;
+    if (!widthTouched) rest.slot_width = isSparkling(String(rest.style ?? "")) ? 2 : 1;
+    if (tried) rest.quantity = 0;
+    try {
+      await to({ ...rest, varietals: (varietalsText ?? "").split(",").map((s) => s.trim()).filter(Boolean) });
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+
   return (
     <form
       className="form"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
-        setBusy(true);
-        setError("");
-        const { varietalsText, ...rest } = d;
-        if (!widthTouched) rest.slot_width = isSparkling(String(rest.style ?? "")) ? 2 : 1;
-        if (tried) rest.quantity = 0;
-        try {
-          await onSubmit({ ...rest, varietals: (varietalsText ?? "").split(",").map((s) => s.trim()).filter(Boolean) });
-        } catch (err) {
-          setError((err as Error).message);
-          setBusy(false);
-        }
+        send(onSubmit);
       }}
     >
       {scanned && (
@@ -174,6 +182,12 @@ function BottleForm({
         <button className="btn primary" disabled={busy}>{busy ? "Saving…" : submitLabel}</button>
         <button className="btn" type="button" onClick={onCancel}>Cancel</button>
       </div>
+      {onWish && (
+        <p className="muted small">
+          Don't have it yet?{" "}
+          <button className="link" type="button" disabled={busy} onClick={(e) => e.currentTarget.form?.reportValidity() && send(onWish)}>Add it to the wishlist instead</button>
+        </p>
+      )}
     </form>
   );
 }
@@ -230,8 +244,10 @@ function ScanQueue({ scans, refresh }: Pick<Shared, "scans" | "refresh">) {
   );
 }
 
-export function Add({ state, locations, scans, refresh, scanId }: Shared & { scanId?: number }) {
-  const [step, setStep] = useState<"start" | "photos" | "sending" | "form">("start");
+export function Add({ state, locations, scans, wishlist, query, refresh, scanId }: Shared & { scanId?: number }) {
+  // "It's arrived" on the wishlist opens this form filled in from the entry, which goes once the bottle is saved.
+  const wish = wishlist.find((w) => w.id === Number(query.get("wish")));
+  const [step, setStep] = useState<"start" | "photos" | "sending" | "form">(wish ? "form" : "start");
   const [photos, setPhotos] = useState<string[]>([]);
   const [saved, setSaved] = useState<{ photo?: string; more_photos?: string[] }>({});
   const [sent, setSent] = useState(false);
@@ -309,6 +325,13 @@ export function Add({ state, locations, scans, refresh, scanId }: Shared & { sca
             // More waiting? Back to the list. Otherwise show the bottle just saved.
             go(scans.some((s) => s.id !== scan.id) ? "/add" : `/b/${created.id}`);
           }}
+          onWish={async (b) => {
+            // The wishlist keeps words, not pictures: the label photos go with the scan.
+            await api.addWish(bottleToWish(b));
+            await api.removeScan(scan.id);
+            await refresh();
+            go("/wishlist");
+          }}
         />
         )}
       </>
@@ -373,18 +396,19 @@ export function Add({ state, locations, scans, refresh, scanId }: Shared & { sca
 
   return (
     <>
-      <header className="masthead"><h1>Add a bottle</h1></header>
+      <header className="masthead"><h1>{wish ? "It's arrived" : "Add a bottle"}</h1></header>
+      {wish && <p className="note">Filled in from the wishlist. Check the details and say where it's going; saving takes it off the wishlist.</p>}
       {photos.length > 0 && (
         <div className="scan-previews">{photos.map((p, i) => <img key={i} className="scan-preview" src={p} alt={`Label photo ${i + 1}`} />)}</div>
       )}
       <BottleForm
-        initial={{ photo: saved.photo ?? "", more_photos: saved.more_photos ?? [] }}
+        initial={{ ...(wish && wishToBottle(wish)), photo: saved.photo ?? "", more_photos: saved.more_photos ?? [] }}
         locations={locations}
         defaultCurrency={state.settings.currency}
         submitLabel={state.aiEnabled ? "Save and look it up" : "Save"}
-        onCancel={() => go("/")}
+        onCancel={() => go(wish ? "/wishlist" : "/")}
         onSubmit={async (b) => {
-          const created = await api.createBottle(b);
+          const created = await api.createBottle(b, wish?.id);
           await refresh();
           go(`/b/${created.id}`);
         }}
