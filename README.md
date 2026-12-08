@@ -103,8 +103,9 @@ Things to know:
 - **Your data is safe across updates.** It lives in the mounted `/data` folder. When an update
   changes the database, Pourfolio first saves it as it was as a "before an update" backup, listed
   in Settings with the others.
-- **Checking it worked.** Settings shows the build that is running, and Watchtower's log records
-  each check and update.
+- **Checking it worked.** Settings shows the build that is running and when it was built, to the
+  minute, and says whether a newer version has been released (it asks GitHub when you open
+  Settings, or when you press "Check now"). Watchtower's log records each check and update.
 - **Pinning a version.** To stop following `main`, run a fixed tag such as `sha-1a2b3c4` instead
   of `latest`; Watchtower only updates when the tag you run changes.
 - Watchtower has access to the Docker socket, which is full control of Docker on that machine.

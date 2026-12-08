@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, Bottle, Category, Location, Placement, Scan, User } from "../../shared/types";
 import { api, me as device, onSignInNeeded } from "./api";
 import { Add, Edit } from "./AddEdit";
@@ -53,10 +53,21 @@ export function App() {
     setMeId(id);
   };
 
+  const loaded = useRef<string | null>(null);
+  const [outdated, setOutdated] = useState(false);
+  // Pick up the new version straight away, unless a form is open that would lose what was typed.
+  const midForm = /^\/(add|b\/\d+\/edit)/.test(route);
+  useEffect(() => {
+    if (outdated && !midForm) location.reload();
+  }, [outdated, midForm]);
+
   const refresh = useCallback(async () => {
     try {
       const [s, b, l, p, u, sc] = await Promise.all([api.state(), api.bottles(), api.locations(), api.placements(), api.users(), api.scans()]);
       setScans(sc);
+      // The server has been updated under this page: its code no longer matches the server's.
+      loaded.current ??= s.version;
+      if (s.version !== loaded.current) setOutdated(true);
       setBottles(b);
       setLocations(l);
       setPlacements(p);
@@ -157,6 +168,12 @@ export function App() {
       <ProfileSwitch users={users} me={me} onPick={setMe} onCreated={onCreated} />
       <main className="page">
         {error && <ErrorNote>{error}</ErrorNote>}
+        {outdated && (
+          <p className="note">
+            Pourfolio has been updated since this page was opened, and some things here will not work until it is reloaded.{" "}
+            <button className="link" onClick={() => location.reload()}>Reload now</button>
+          </p>
+        )}
         {view}
       </main>
       <nav className="tabs" aria-label="Main">

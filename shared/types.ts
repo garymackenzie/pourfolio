@@ -147,6 +147,8 @@ export interface AppState {
   aiKey: { source: "settings" | "environment" | "none"; hint: string };
   /** The build that is running: a commit id, or "dev". */
   version: string;
+  /** When this build was made, UTC to the minute, e.g. 2026-12-08T14:32Z. Empty when not built as an image. */
+  built: string;
   /** Whether this server asks for a password. */
   signInRequired: boolean;
   /** HTTPS served by Pourfolio itself. */
@@ -209,4 +211,13 @@ export interface Scan {
   more_photos: string[];
   result: Pick<ScanResult, "draft" | "sources" | "confidence" | "unsure"> | null;
   error: string;
+}
+
+/** Whether a newer version than the one running has been released. */
+export interface UpdateCheck {
+  /** latest: running the newest. behind: a newer one exists. unknown: could not tell, see reason. */
+  status: "latest" | "behind" | "unknown";
+  reason: string;
+  latest: { version: string; released_at: string; title: string } | null;
+  checked_at: string;
 }
