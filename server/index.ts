@@ -13,7 +13,7 @@ import { cleanBarcode, lookUpBarcode } from "./barcode.js";
 import { storageUse } from "./storage.js";
 import { enqueue, resumeScans } from "./scanqueue.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
-import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
+import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, ratings, settings, users, wishlist } from "./db.js";
 import type { AppState } from "../shared/types.js";
 
 const app = new Hono();
@@ -93,7 +93,11 @@ app.post("/api/bottles", async (c) => {
   } catch (err) {
     return c.json({ error: explain(err) }, 400);
   }
-  events.log(who(c), "added", created, created.quantity > 0 ? `${created.quantity} to stock` : "as tried elsewhere");
+  // A bottle that was on the wishlist has arrived: it is stock now, not a wish.
+  const wish = Number.isInteger(body.from_wishlist) ? wishlist.get(body.from_wishlist) : null;
+  if (wish) wishlist.remove(wish.id);
+  const how = created.quantity > 0 ? `${created.quantity} to stock` : "as tried elsewhere";
+  events.log(who(c), "added", created, wish ? `${how}, from the wishlist` : how);
   if (aiEnabled() && body.research !== false) startResearch(created.id);
   return c.json(bottles.get(created.id), 201);
 });
@@ -166,6 +170,29 @@ app.put("/api/bottles/:id/rating", async (c) => {
     events.log(user, "rated", b, [`${rating}★`, note].filter(Boolean).join(" · "));
   }
   return c.json(bottles.get(b.id));
+});
+
+// ---------- Wishlist ----------
+
+app.get("/api/wishlist", (c) => c.json(wishlist.list()));
+app.post("/api/wishlist", async (c) => {
+  try {
+    return c.json(wishlist.create(await bodyOf(c), who(c)), 201);
+  } catch (err) {
+    return c.json({ error: explain(err) }, 400);
+  }
+});
+app.put("/api/wishlist/:id", async (c) => {
+  try {
+    const w = wishlist.update(idOf(c), await bodyOf(c));
+    return w ? c.json(w) : c.json({ error: "That is no longer on the wishlist." }, 404);
+  } catch (err) {
+    return c.json({ error: explain(err) }, 400);
+  }
+});
+app.delete("/api/wishlist/:id", (c) => {
+  wishlist.remove(idOf(c));
+  return c.json({ ok: true });
 });
 
 // ---------- People & history ----------
@@ -375,6 +402,7 @@ app.get("/api/export", (c) => {
     placements: placements.list(),
     events: events.list(undefined, 100000),
     bottles: all,
+    wishlist: wishlist.list(),
   });
 });
 

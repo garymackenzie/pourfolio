@@ -485,3 +485,15 @@ table.usage th { font-weight: 500; color: var(--muted); }
 .storage .bar-track { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
 .storage .bar-track i { display: block; height: 100%; border-radius: 4px; background: var(--gold); }
 .storage .how-much { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+/* Wishlist */
+.chip-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.wish-link { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid #e0a93f66; border-radius: 999px; white-space: nowrap; }
+.wish-link:hover { text-decoration: none; border-color: var(--gold); }
+.wish-link span { margin-left: 6px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.wish-add { align-self: start; }
+.wishes > li { list-style: none; }
+.wish-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 8px; }
+.wish-actions .btn { min-height: 40px; }
+.pill.wished { color: var(--ok); }
+.pill.wished:hover { text-decoration: none; color: var(--text); }

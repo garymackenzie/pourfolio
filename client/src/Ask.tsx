@@ -3,13 +3,14 @@ import type { OrderAnswer, SommelierAnswer } from "../../shared/types";
 import { api } from "./api";
 import { BottleCard, type Shared } from "./App";
 import { ErrorNote, host, safeUrl, whereLabel } from "./ui";
+import { WishButton } from "./Wishlist";
 
 const IDEAS = {
   stock: ["What goes with roast lamb?", "Something for a hot afternoon", "What should we drink up soon?", "A bottle to impress a guest"],
   order: ["A wine to have with roast lamb", "A red for a curry night", "Something like our favourites, under £20", "Fizz for a birthday"],
 };
 
-export function Ask({ state, bottles, locations, placements, users, me }: Shared) {
+export function Ask({ state, bottles, locations, placements, wishlist, users, me, refresh }: Shared) {
   const [mode, setMode] = useState<"stock" | "order">("stock");
   const [who, setWho] = useState<number[]>(users.map((u) => u.id));
   const [question, setQuestion] = useState("");
@@ -112,6 +113,9 @@ export function Ask({ state, bottles, locations, placements, users, me }: Shared
                           <p className="meta">
                             {p.price && <span className="score">{p.price}</span>}
                             {safeUrl(p.url) ? <a href={safeUrl(p.url)} target="_blank" rel="noreferrer">{p.retailer || host(p.url)}</a> : <span>{p.retailer}</span>}
+                          </p>
+                          <p className="wish-actions">
+                            <WishButton wish={{ name: p.name, producer: p.producer, vintage: p.vintage, style: p.style, note: p.why, retailer: p.retailer, price: p.price, url: p.url }} wishlist={wishlist} refresh={refresh} />
                           </p>
                         </div>
                       </li>

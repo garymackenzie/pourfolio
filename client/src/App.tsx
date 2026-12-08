@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AppState, Bottle, Category, Location, Placement, Scan, User } from "../../shared/types";
+import type { AppState, Bottle, Category, Location, Placement, Scan, User, WishlistItem } from "../../shared/types";
 import { api, me as device, onSignInNeeded } from "./api";
 import { Add, Edit } from "./AddEdit";
 import { Ask } from "./Ask";
@@ -8,6 +8,7 @@ import { Activity, ProfileSwitch, SignIn, WhoAreYou } from "./People";
 import { SettingsView } from "./Settings";
 import { average, ErrorNote, go, money, Score, Stars, Thumb, title, whereLabel, windowFlag } from "./ui";
 import { Where } from "./Where";
+import { Wishlist } from "./Wishlist";
 
 export interface Shared {
   state: AppState;
@@ -16,6 +17,8 @@ export interface Shared {
   placements: Placement[];
   /** Label photos being read in the background, or read and waiting to be checked. */
   scans: Scan[];
+  /** Bottles the household wants to buy. */
+  wishlist: WishlistItem[];
   users: User[];
   me: User;
   setMe: (id: number) => void;
@@ -44,6 +47,7 @@ export function App() {
   const [placements, setPlacements] = useState<Placement[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [scans, setScans] = useState<Scan[]>([]);
+  const [wishlist, setWishlist] = useState<WishlistItem[]>([]);
   const [meId, setMeId] = useState<number | null>(device.get());
   const [error, setError] = useState("");
   const [signingIn, setSigningIn] = useState(false);
@@ -63,8 +67,9 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [s, b, l, p, u, sc] = await Promise.all([api.state(), api.bottles(), api.locations(), api.placements(), api.users(), api.scans()]);
+      const [s, b, l, p, u, sc, w] = await Promise.all([api.state(), api.bottles(), api.locations(), api.placements(), api.users(), api.scans(), api.wishlist()]);
       setScans(sc);
+      setWishlist(w);
       // The server has been updated under this page: its code no longer matches the server's.
       loaded.current ??= s.version;
       if (s.version !== loaded.current) setOutdated(true);
@@ -135,7 +140,7 @@ export function App() {
   if (!me) return <WhoAreYou users={users} onPick={setMe} onCreated={onCreated} />;
 
   const [path, search = ""] = route.split("?");
-  const shared: Shared = { state, bottles, locations, placements, scans, users, me, setMe, query: new URLSearchParams(search), refresh };
+  const shared: Shared = { state, bottles, locations, placements, scans, wishlist, users, me, setMe, query: new URLSearchParams(search), refresh };
   const parts = path.split("/").filter(Boolean);
   let view;
   let tab = "cellar";
@@ -145,13 +150,15 @@ export function App() {
   } else if (parts[0] === "add") {
     tab = "add";
     const scanId = parts[1] === "scan" ? Number(parts[2]) : undefined;
-    view = <Add key={scanId ?? "new"} scanId={scanId} {...shared} />;
+    view = <Add key={scanId ?? (search || "new")} scanId={scanId} {...shared} />;
   } else if (parts[0] === "where") {
     tab = "where";
     view = <Where key={search} {...shared} />;
   } else if (parts[0] === "ask") {
     tab = "ask";
     view = <Ask {...shared} />;
+  } else if (parts[0] === "wishlist") {
+    view = <Wishlist {...shared} />;
   } else if (parts[0] === "activity") {
     tab = "";
     view = <Activity {...shared} />;
@@ -245,7 +252,7 @@ function ToRate({ bottles, me, refresh }: Pick<Shared, "bottles" | "me" | "refre
   );
 }
 
-function Cellar({ state, bottles, locations, placements, me, refresh }: Shared) {
+function Cellar({ state, bottles, locations, placements, wishlist, me, refresh }: Shared) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("recent");
   const [q, setQ] = useState("");
@@ -302,6 +309,7 @@ function Cellar({ state, bottles, locations, placements, me, refresh }: Shared) 
           <p className="lede">Your cellar is empty.</p>
           <p className="muted">Photograph a label and Pourfolio fills in the rest: ratings, pairings, where it's from and where to buy more.</p>
           <button className="btn primary" onClick={() => go("/add")}>Add your first bottle</button>
+          <a href="#/wishlist">{wishlist.length ? `Wishlist (${wishlist.length})` : "Or start a wishlist of bottles to buy"}</a>
         </div>
       ) : (
         <>
@@ -316,6 +324,7 @@ function Cellar({ state, bottles, locations, placements, me, refresh }: Shared) 
               <option value="vintage">Oldest vintage</option>
             </select>
           </div>
+          <div className="chip-row">
           <div className="chips" role="tablist">
             {chips
               .filter(([key, , n]) => key === "all" || n > 0)
@@ -329,6 +338,9 @@ function Cellar({ state, bottles, locations, placements, me, refresh }: Shared) 
                 Finished &amp; tried <span>{finished}</span>
               </button>
             )}
+          </div>
+          {/* Not a filter: the wishlist is its own page, so it sits apart from the chips that are. */}
+          <a className="wish-link" href="#/wishlist">Wishlist{wishlist.length > 0 && <span>{wishlist.length}</span>}</a>
           </div>
 
           {shown.length === 0 && <p className="muted pad">Nothing matches.</p>}
