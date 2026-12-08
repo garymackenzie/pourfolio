@@ -157,6 +157,8 @@ export interface Settings {
   country: string;
   currency: string;
   shops: string; // favourite retailers, free text
+  /** Write a fresh set of ideas every week, unasked. Off unless someone turns it on: each one spends API credit. */
+  weekly_insights: boolean;
 }
 
 export interface AppState {
@@ -212,6 +214,44 @@ export interface OrderAnswer {
   new_picks: { name: string; producer: string; vintage: string; style: string; why: string; retailer: string; url: string; price: string }[];
 }
 
+/** Ideas written from the whole record: what the household likes, what to open next and what to buy. */
+export interface Insights {
+  id: number;
+  created_at: string;
+  /** What the ratings say this household likes. */
+  taste: string;
+  /** Bottles in stock worth opening next. */
+  open_next: { bottle_id: number; why: string }[];
+  /** Bottles they have not had, seen on sale, chosen because of ones they liked. */
+  to_buy: {
+    name: string;
+    producer: string;
+    vintage: string;
+    style: string;
+    category: Category | "";
+    /** The bottle of theirs this follows from, in words. */
+    because: string;
+    why: string;
+    retailer: string;
+    url: string;
+    price: string;
+    /** An offer on it, as the shop words it. Empty when there is none. */
+    offer: string;
+  }[];
+  /** What the favourite shops have on offer or new in at the moment, or that nothing was found. */
+  shop_news: string;
+}
+
+export interface InsightsStatus {
+  latest: Insights | null;
+  /** A new set is being written now. */
+  working: boolean;
+  /** Why the last attempt failed. Empty when it did not. */
+  error: string;
+  /** How many bottles have a rating: with none there is nothing to go on. */
+  rated: number;
+}
+
 /** A bottle the household wants to buy. Not stock: it becomes a bottle when it arrives. */
 export interface WishlistItem {
   id: number;
@@ -240,7 +280,7 @@ export type WishlistInput = Partial<Omit<WishlistItem, "id" | "added_by" | "crea
 export interface AiUsage {
   id: number;
   at: string;
-  kind: "scan" | "research" | "sommelier" | "order";
+  kind: "scan" | "research" | "sommelier" | "order" | "insights";
   model: string;
   requests: number;
   /** Input tokens billed at the full rate. */

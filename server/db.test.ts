@@ -40,7 +40,7 @@ test("shrinking or removing a location keeps its bottles", () => {
 });
 
 test("settings round-trip", () => {
-  assert.deepEqual(settings.set({ country: "United Kingdom", currency: "gbp" }), { country: "United Kingdom", currency: "GBP", shops: "" });
+  assert.deepEqual(settings.set({ country: "United Kingdom", currency: "gbp" }), { country: "United Kingdom", currency: "GBP", shops: "", weekly_insights: false });
   assert.equal(settings.set({ shops: "Darcy's Wine, Cheltenham" }).shops, "Darcy's Wine, Cheltenham");
 });
 

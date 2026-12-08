@@ -3,7 +3,7 @@ import { apiKey } from "./apikey.js";
 import { aiUsage } from "./db.js";
 import { betaZodOutputFormat, betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import { SCAN_FIELDS, type AiUsage, type Bottle, type OrderAnswer, type Research, type ScanField, type ScanResult, type Settings, type SommelierAnswer, type User } from "../shared/types.js";
+import { SCAN_FIELDS, type AiUsage, type Bottle, type Insights, type OrderAnswer, type Research, type ScanField, type ScanResult, type Settings, type SommelierAnswer, type User } from "../shared/types.js";
 
 export const MODEL = process.env.POURFOLIO_MODEL ?? "claude-sonnet-5-5";
 export const aiEnabled = () => apiKey.get() !== "";
@@ -474,4 +474,103 @@ export async function orderAdvice(question: string, all: Bottle[], users: User[]
   }
   const rated = new Set(all.filter((b) => b.ratings.length).map((b) => b.id));
   return { ...filed.advice, had_before: filed.advice.had_before.filter((p) => rated.has(p.bottle_id)) };
+}
+
+// ---------- Ideas for the week ----------
+
+const InsightsSchema = z.object({
+  taste: z.string().describe("Two or three sentences on what this household's ratings say they like and what they mark down, naming styles, grapes, regions or producers. Say so when there is too little to go on"),
+  open_next: z.array(z.object({ bottle_id: z.number().int(), why: z.string().describe("One sentence: why this one, and why now") })),
+  to_buy: z.array(
+    z.object({
+      name: z.string(),
+      producer: z.string(),
+      vintage: z.string().describe("Year, NV, or empty"),
+      style: z.string(),
+      category: z.enum(["wine", "beer", "cider", "spirit", "other"]),
+      because: z.string().describe('The bottle or bottles of theirs this follows from, e.g. "You gave the 2019 Rioja Reserva five stars"'),
+      why: z.string().describe("One or two sentences on what it has in common with those, and what is different enough to be worth trying"),
+      retailer: z.string().describe("Shop where you saw it listed"),
+      url: z.string().describe("Direct product page URL from your search results"),
+      price: z.string().describe("As listed"),
+      offer: z.string().describe("Any offer on it, as the shop words it. Empty if none"),
+    }),
+  ),
+  shop_news: z.string().describe("One to three sentences on what their favourite shops have on offer or new in right now that fits their taste, naming the shop. If you found nothing, or no shop is named, say that plainly"),
+});
+
+const INSIGHTS_SYSTEM = `You write a short set of ideas, once a week, for one household that keeps a cellar of wine, beer, cider and spirits. You are given every bottle they have recorded, in stock or finished, with each person's star ratings (1 to 5) and notes (fields with nothing recorded are left out). Use web search to see what their favourite shops are selling and offering now, then file your ideas by calling save_ideas exactly once.
+
+Nobody asked a question. The household opens the app and reads this, so it should tell them something they would not have worked out themselves: a pattern in what they like, and where that pattern points next.
+
+taste: work it out from the ratings and notes, not from what they happen to own. Be specific, and mention what they marked down as well as what they liked. Where people in the household differ, say how.
+
+open_next: up to three bottles that are in stock, by bottle id. Choose ones they are likely to enjoy given their ratings of similar bottles, and favour any that are at or near the end of their drinking window. Leave out bottles marked "special" unless their window is closing.
+
+to_buy: up to five bottles they have not recorded, each one following from something they rated 4 or 5: the same producer's next wine up, the same grape from a neighbouring region, the same style from a maker they have not tried. Say which of their bottles it follows from. Spread the picks across the kinds of drink they rate well instead of offering five of one thing, and keep to the price range they usually pay unless an offer makes a dearer bottle worth a mention. Every pick must be something you saw listed for sale in your search results, with its product page URL and listed price: a bottle they cannot find is no use to them. Do not repeat anything in the lists of bottles already suggested or already on their wishlist.
+
+If they name favourite shops, start there. Search for each shop's current offers and new arrivals, and open the shop's own pages with web_fetch when a search result points at a useful list. Prefer what those shops stock; fill in from other retailers that deliver to their country only when the favourites have nothing suitable. Put what the favourite shops are offering in shop_news.
+
+Search efficiently: decide from the record which two or three directions are worth following, then look for those. If they have rated very little, say so in taste, keep to_buy short, and do not invent a pattern.`;
+
+export async function weeklyInsights(all: Bottle[], users: User[], s: Settings, skip: { suggested: string[]; wished: string[] }): Promise<Omit<Insights, "id" | "created_at">> {
+  const filed: { ideas?: z.infer<typeof InsightsSchema> } = {};
+  const save = betaZodTool({
+    name: "save_ideas",
+    description: "File this week's ideas. Call once, after searching.",
+    inputSchema: InsightsSchema,
+    run: (input) => {
+      filed.ideas = input;
+      return "Saved.";
+    },
+  });
+  const history = all.map((b) => compact({
+    id: b.id,
+    category: b.category,
+    name: [b.producer, b.name, b.vintage].filter(Boolean).join(" "),
+    style: b.style,
+    varietals: b.varietals,
+    age_years: b.age_years,
+    cask: b.cask,
+    region: [b.region, b.country].filter(Boolean).join(", "),
+    in_stock: b.quantity,
+    special: b.special ? b.special_note || "yes" : undefined,
+    paid: b.price_paid != null ? `${b.price_paid} ${b.currency}` : null,
+    bought_from: b.purchased_from,
+    household_ratings: ratingsByName(b, users),
+    score: b.research?.consensus_score100,
+    drink_until: b.research?.drink_until,
+    last_opened: b.last_poured_at?.slice(0, 10),
+  }));
+  const context = [
+    s.shops ? `Favourite shops: ${s.shops}.` : "They have not named a favourite shop.",
+    s.country ? `They live in ${s.country}.` : "",
+    s.currency ? `Give prices in ${s.currency}.` : "",
+    `Today is ${new Date().toISOString().slice(0, 10)}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const avoid = [
+    skip.suggested.length ? `Already suggested in earlier weeks: ${skip.suggested.join("; ")}.` : "",
+    skip.wished.length ? `Already on their wishlist: ${skip.wished.join("; ")}.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const final = await runUntilFiled("insights", {
+    model: MODEL,
+    max_tokens: 16000,
+    max_iterations: 12,
+    ...FALLBACK,
+    system: INSIGHTS_SYSTEM,
+    output_config: { effort: "medium" },
+    tools: [webSearch(8, s.country), { type: "web_fetch_20260318", name: "web_fetch", max_uses: 4, max_content_tokens: 8000 }, save],
+    messages: [{ role: "user", content: `Their record:\n${JSON.stringify(history)}\n\n${context}${avoid ? `\n\n${avoid}` : ""}` }],
+  }, () => filed.ideas !== undefined);
+  if (!filed.ideas) {
+    if (final?.stop_reason === "refusal") throw new Error("The model declined to write this week's ideas.");
+    throw new Error("The search finished without any ideas. Try again.");
+  }
+  const stocked = new Set(all.filter((b) => b.quantity > 0).map((b) => b.id));
+  return { ...filed.ideas, open_next: filed.ideas.open_next.filter((p) => stocked.has(p.bottle_id)).slice(0, 3), to_buy: filed.ideas.to_buy.slice(0, 5) };
 }

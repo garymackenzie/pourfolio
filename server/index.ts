@@ -12,6 +12,7 @@ import { checkForUpdate } from "./update.js";
 import { cleanBarcode, fetchProductPhoto, lookUpBarcode } from "./barcode.js";
 import { removeUnusedPhotos, storageUse } from "./storage.js";
 import { enqueue, resumeScans } from "./scanqueue.js";
+import { insightsStatus, refreshInsights, startInsightsSchedule } from "./insights.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
 import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, pours, ratings, settings, users, wishlist } from "./db.js";
 import type { AppState } from "../shared/types.js";
@@ -384,6 +385,17 @@ app.post("/api/sommelier", async (c) => {
   return c.json(await askSommelier(question, stock, users.list(), forIds));
 });
 
+// ---------- Ideas for the week ----------
+
+app.get("/api/insights", (c) => c.json(insightsStatus()));
+/** Start writing a new set now. The answer comes back at once; the page asks again until it is done. */
+app.post("/api/insights/refresh", (c) => {
+  if (!aiEnabled()) return c.json({ error: NO_AI }, 503);
+  if (!insightsStatus().rated) return c.json({ error: "Rate a few bottles first: the ideas are worked out from your ratings." }, 400);
+  refreshInsights();
+  return c.json(insightsStatus(), 202);
+});
+
 // ---------- Backups ----------
 
 const zipName = () => `pourfolio-backup-${new Date().toISOString().slice(0, 10)}.zip`;
@@ -461,4 +473,5 @@ listen(app, port, () => {
   if (!aiEnabled()) console.log("No Anthropic API key yet: add one in Settings to turn on label scanning and research.");
   startBackupSchedule();
   resumeScans();
+  startInsightsSchedule();
 });

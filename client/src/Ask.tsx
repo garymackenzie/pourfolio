@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { OrderAnswer, SommelierAnswer } from "../../shared/types";
+import { useEffect, useState } from "react";
+import type { InsightsStatus, OrderAnswer, SommelierAnswer } from "../../shared/types";
 import { api } from "./api";
 import { BottleCard, type Shared } from "./App";
 import { ErrorNote, host, safeUrl, whereLabel } from "./ui";
@@ -84,6 +84,7 @@ export function Ask({ state, bottles, locations, placements, wishlist, users, me
             <div className="chips wrap">{IDEAS[mode].map((i) => <button key={i} onClick={() => ask(i)}>{i}</button>)}</div>
           )}
           <ErrorNote>{error}</ErrorNote>
+          {!answer && !order && !busy && <Ideas state={state} wishlist={wishlist} refresh={refresh} card={card} />}
           {answer && (
             <>
               <p className="lede answer">{answer.answer}</p>
@@ -128,5 +129,110 @@ export function Ask({ state, bottles, locations, placements, wishlist, users, me
         </>
       )}
     </>
+  );
+}
+
+const ago = (iso: string) => {
+  const days = Math.floor((Date.now() - Date.parse(iso.replace(" ", "T") + "Z")) / 86400_000);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+};
+
+/** Ideas nobody asked for: what the ratings say, what to open next, and what to buy because of it. */
+function Ideas({ state, wishlist, refresh, card }: Pick<Shared, "state" | "wishlist" | "refresh"> & { card: (p: { bottle_id: number; why: string }) => React.ReactNode }) {
+  const [status, setStatus] = useState<InsightsStatus | null>(null);
+  const [weekly, setWeekly] = useState(state.settings.weekly_insights);
+  const [error, setError] = useState("");
+  const working = status?.working ?? false;
+
+  useEffect(() => {
+    api.insights().then(setStatus).catch(() => {});
+  }, []);
+  // While a set is being written, ask every few seconds whether it is done.
+  useEffect(() => {
+    if (!working) return;
+    const t = setInterval(() => api.insights().then(setStatus).catch(() => {}), 4000);
+    return () => clearInterval(t);
+  }, [working]);
+
+  if (!status) return null;
+  const ideas = status.latest;
+  const write = async () => {
+    setError("");
+    try {
+      setStatus(await api.refreshInsights());
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const toggle = async (on: boolean) => {
+    setWeekly(on);
+    try {
+      await api.saveSettings({ weekly_insights: on });
+      await refresh();
+    } catch (e) {
+      setWeekly(!on);
+      setError((e as Error).message);
+    }
+  };
+
+  return (
+    <section className="ideas" aria-label="Ideas for you">
+      <h2 className="subhead">Ideas for you</h2>
+      {!ideas && !working && (
+        <p className="muted">
+          {status.rated
+            ? `A look at what your ratings say you like, what to open next, and what to try because of it${state.settings.shops ? `, checking ${state.settings.shops} for stock and offers` : ""}.`
+            : "Rate a few bottles and this will work out what you like, and what to try next."}
+        </p>
+      )}
+      {working && <p className="note busy">Reading your ratings and looking round the shops. This takes a minute or two; you can leave the page and come back.</p>}
+      <ErrorNote>{error || (!working ? status.error : "")}</ErrorNote>
+      {ideas && (
+        <>
+          <p className="lede answer">{ideas.taste}</p>
+          {ideas.open_next.length > 0 && (
+            <>
+              <h3 className="ideas-head">Open next</h3>
+              <ul className="grid">{ideas.open_next.map(card)}</ul>
+            </>
+          )}
+          {ideas.to_buy.length > 0 && (
+            <>
+              <h3 className="ideas-head">Because of what you liked</h3>
+              <ul className="grid">
+                {ideas.to_buy.map((p, i) => (
+                  <li key={i} className="card pick">
+                    <div className="card-body">
+                      <p className="because">{p.because}</p>
+                      <h3>{[p.producer, p.name].filter(Boolean).join(" ")}</h3>
+                      <p className="muted sub">{[p.vintage, p.style].filter(Boolean).join(" · ")}</p>
+                      <p className="why">{p.why}</p>
+                      <p className="meta">
+                        {p.price && <span className="score">{p.price}</span>}
+                        {p.offer && <span className="offer">{p.offer}</span>}
+                        {safeUrl(p.url) ? <a href={safeUrl(p.url)} target="_blank" rel="noreferrer">{p.retailer || host(p.url)}</a> : <span>{p.retailer}</span>}
+                      </p>
+                      <p className="wish-actions">
+                        <WishButton wish={{ name: p.name, producer: p.producer, vintage: p.vintage, style: p.style, category: p.category, note: p.why, retailer: p.retailer, price: p.price, url: p.url }} wishlist={wishlist} refresh={refresh} />
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {ideas.shop_news && <p className="note"><strong>At the shops:</strong> {ideas.shop_news}</p>}
+        </>
+      )}
+      <div className="ideas-foot">
+        {ideas && <span className="muted small">Written {ago(ideas.created_at)}</span>}
+        <button className={ideas ? "btn" : "btn primary"} disabled={working || !status.rated} onClick={write}>{working ? "Working…" : ideas ? "Write new ideas" : "Write my ideas"}</button>
+        <label className="check">
+          <input type="checkbox" checked={weekly} onChange={(e) => toggle(e.target.checked)} />
+          <span>Write new ones every week</span>
+        </label>
+        <p className="muted small">Each set uses about as much API credit as one order question.</p>
+      </div>
+    </section>
   );
 }

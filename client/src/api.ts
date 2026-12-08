@@ -1,4 +1,4 @@
-import type { AiUsageSummary, AppState, BarcodeLookup, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Pour, Scan, Settings, SommelierAnswer, StorageUse, UpdateCheck, User, WishlistInput, WishlistItem } from "../../shared/types";
+import type { AiUsageSummary, AppState, InsightsStatus, BarcodeLookup, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Pour, Scan, Settings, SommelierAnswer, StorageUse, UpdateCheck, User, WishlistInput, WishlistItem } from "../../shared/types";
 
 export interface BackupInfo {
   name: string;
@@ -109,6 +109,8 @@ export const api = {
     return data;
   },
   ask: (question: string, forIds: number[]) => call<SommelierAnswer>("POST", "/api/sommelier", { question, for: forIds }),
+  insights: () => call<InsightsStatus>("GET", "/api/insights"),
+  refreshInsights: () => call<InsightsStatus>("POST", "/api/insights/refresh"),
   order: (question: string, forIds: number[]) => call<OrderAnswer>("POST", "/api/sommelier", { question, for: forIds, mode: "order" }),
 };
 

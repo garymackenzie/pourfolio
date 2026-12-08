@@ -521,3 +521,12 @@ table.usage th { font-weight: 500; color: var(--muted); }
 /* Follow-ups: undo an opening, a picture on a wish */
 .open-undo { font-size: 0.8rem; color: var(--muted); justify-self: start; }
 .wish-photo { width: 64px; height: 86px; object-fit: cover; border-radius: 8px; flex: none; }
+
+/* Ideas nobody asked for, on the Ask page */
+.ideas { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+.ideas .subhead { margin-top: 0; }
+.ideas-head { font: 600 0.78rem var(--sans); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
+.card .because { font-size: 0.8rem; color: var(--gold); margin-bottom: 4px; }
+.card .offer { font-size: 0.8rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--gold); color: var(--gold); }
+.ideas-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.ideas-foot label.check, .ideas-foot p { flex-basis: 100%; }

@@ -136,7 +136,7 @@ function UpdateStatus({ running }: { running: string }) {
   );
 }
 
-const KIND_NAMES: Record<AiUsageSummary["kind"], string> = { scan: "Label scans", research: "Bottle research", sommelier: "Sommelier questions", order: "Order advice" };
+const KIND_NAMES: Record<AiUsageSummary["kind"], string> = { scan: "Label scans", research: "Bottle research", sommelier: "Sommelier questions", order: "Order advice", insights: "Weekly ideas" };
 
 /** What the last 30 days of scanning and research used, so the cost is no surprise. */
 function AiUsageTable() {
