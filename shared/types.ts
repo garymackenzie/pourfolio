@@ -185,6 +185,14 @@ export interface ScanResult {
   unsure: string;
 }
 
+/** What looking a barcode up in Open Food Facts came back with. */
+export type BarcodeLookup =
+  | { status: "found"; code: string; draft: BottleInput; sources: Partial<Record<ScanField, FieldSource>> }
+  // No such product there.
+  | { status: "not_found"; code: string }
+  // The service could not be asked, or did not answer properly.
+  | { status: "unavailable"; code: string; reason: string };
+
 export interface SommelierAnswer {
   answer: string;
   picks: { bottle_id: number; why: string }[];
@@ -196,6 +204,26 @@ export interface OrderAnswer {
   had_before: { bottle_id: number; why: string }[];
   new_picks: { name: string; producer: string; vintage: string; style: string; why: string; retailer: string; url: string; price: string }[];
 }
+
+/** A bottle the household wants to buy. Not stock: it becomes a bottle when it arrives. */
+export interface WishlistItem {
+  id: number;
+  name: string;
+  producer: string;
+  /** As written, e.g. "2021" or "NV". */
+  vintage: string;
+  style: string;
+  /** Why it is wanted, or anything else worth remembering. */
+  note: string;
+  /** Where it was seen for sale. */
+  retailer: string;
+  /** As seen, e.g. "£18.50" or "about $30". */
+  price: string;
+  url: string;
+  added_by: number | null;
+  created_at: string;
+}
+export type WishlistInput = Partial<Omit<WishlistItem, "id" | "added_by" | "created_at">>;
 
 /** One call to the Claude API (which may be several requests), as billed. */
 export interface AiUsage {
@@ -224,6 +252,18 @@ export interface Scan {
   more_photos: string[];
   result: Pick<ScanResult, "draft" | "sources" | "confidence" | "unsure"> | null;
   error: string;
+}
+
+/** How much room the data folder takes on the server, in bytes, and what is taking it. */
+export interface StorageUse {
+  total: number;
+  /** The database and the side files SQLite keeps beside it. */
+  database: { bytes: number; files: number };
+  /** Label photos; `unused` are those no bottle or waiting scan refers to. */
+  photos: { bytes: number; files: number; unused: { bytes: number; files: number } };
+  backups: { bytes: number; files: number };
+  /** Anything else in the folder, such as the saved API key and certificates. */
+  other: { bytes: number; files: number };
 }
 
 /** Whether a newer version than the one running has been released. */

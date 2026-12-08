@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AppState, Bottle, Category, Location, Placement, Pour, Scan, User } from "../../shared/types";
+import { drinkSoon, drinkSoonSummary } from "../../shared/drinksoon";
+import type { AppState, Bottle, Category, Location, Placement, Pour, Scan, User, WishlistItem } from "../../shared/types";
 import { api, me as device, onSignInNeeded } from "./api";
 import { Add, Edit } from "./AddEdit";
 import { Ask } from "./Ask";
 import { Detail } from "./Detail";
+import { DrinkSoon } from "./DrinkSoon";
 import { OpenNow } from "./Open";
 import { Activity, ProfileSwitch, SignIn, WhoAreYou } from "./People";
 import { SettingsView } from "./Settings";
 import { average, ErrorNote, go, money, Score, Stars, Thumb, title, whereLabel, windowFlag } from "./ui";
 import { Where } from "./Where";
+import { Wishlist } from "./Wishlist";
 
 export interface Shared {
   state: AppState;
@@ -19,6 +22,8 @@ export interface Shared {
   scans: Scan[];
   /** Bottles that have been opened and not yet finished, longest open first. */
   open: Pour[];
+  /** Bottles the household wants to buy. */
+  wishlist: WishlistItem[];
   users: User[];
   me: User;
   setMe: (id: number) => void;
@@ -48,6 +53,7 @@ export function App() {
   const [users, setUsers] = useState<User[]>([]);
   const [scans, setScans] = useState<Scan[]>([]);
   const [open, setOpen] = useState<Pour[]>([]);
+  const [wishlist, setWishlist] = useState<WishlistItem[]>([]);
   const [meId, setMeId] = useState<number | null>(device.get());
   const [error, setError] = useState("");
   const [signingIn, setSigningIn] = useState(false);
@@ -67,8 +73,9 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [s, b, l, p, u, sc, o] = await Promise.all([api.state(), api.bottles(), api.locations(), api.placements(), api.users(), api.scans(), api.open()]);
+      const [s, b, l, p, u, sc, w, o] = await Promise.all([api.state(), api.bottles(), api.locations(), api.placements(), api.users(), api.scans(), api.wishlist(), api.open()]);
       setScans(sc);
+      setWishlist(w);
       setOpen(o);
       // The server has been updated under this page: its code no longer matches the server's.
       loaded.current ??= s.version;
@@ -140,7 +147,7 @@ export function App() {
   if (!me) return <WhoAreYou users={users} onPick={setMe} onCreated={onCreated} />;
 
   const [path, search = ""] = route.split("?");
-  const shared: Shared = { state, bottles, locations, placements, scans, open, users, me, setMe, query: new URLSearchParams(search), refresh };
+  const shared: Shared = { state, bottles, locations, placements, scans, wishlist, open, users, me, setMe, query: new URLSearchParams(search), refresh };
   const parts = path.split("/").filter(Boolean);
   let view;
   let tab = "cellar";
@@ -150,13 +157,18 @@ export function App() {
   } else if (parts[0] === "add") {
     tab = "add";
     const scanId = parts[1] === "scan" ? Number(parts[2]) : undefined;
-    view = <Add key={scanId ?? "new"} scanId={scanId} {...shared} />;
+    view = <Add key={scanId ?? (search || "new")} scanId={scanId} {...shared} />;
   } else if (parts[0] === "where") {
     tab = "where";
     view = <Where key={search} {...shared} />;
   } else if (parts[0] === "ask") {
     tab = "ask";
     view = <Ask {...shared} />;
+  } else if (parts[0] === "drink-soon") {
+    // Reached from the Cellar page, so the Cellar tab stays lit.
+    view = <DrinkSoon {...shared} />;
+  } else if (parts[0] === "wishlist") {
+    view = <Wishlist {...shared} />;
   } else if (parts[0] === "activity") {
     tab = "";
     view = <Activity {...shared} />;
@@ -254,7 +266,7 @@ function ToRate({ bottles, open, me, refresh }: Pick<Shared, "bottles" | "open" 
   );
 }
 
-function Cellar({ state, bottles, locations, placements, open, users, me, refresh }: Shared) {
+function Cellar({ state, bottles, locations, placements, wishlist, open, users, me, refresh }: Shared) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("recent");
   const [q, setQ] = useState("");
@@ -263,6 +275,7 @@ function Cellar({ state, bottles, locations, placements, open, users, me, refres
   const count = (c?: Category) => stock.filter((b) => !c || b.category === c).reduce((n, b) => n + b.quantity, 0);
   const value = stock.reduce((sum, b) => sum + (b.price_paid ?? b.research?.typical_price ?? 0) * b.quantity, 0);
   const finished = bottles.length - stock.length;
+  const soon = useMemo(() => drinkSoonSummary(drinkSoon(stock, new Date().getFullYear())), [stock]);
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -298,6 +311,8 @@ function Cellar({ state, bottles, locations, placements, open, users, me, refres
         </p>
       </header>
 
+      {soon && <a className="pill warn drink-soon-link" href="#/drink-soon">{soon} ›</a>}
+
       {!state.settings.country && bottles.length > 0 && (
         <p className="note">
           <a href="#/settings">Set your country and currency</a> so prices and places to re-order are local to you.
@@ -312,6 +327,7 @@ function Cellar({ state, bottles, locations, placements, open, users, me, refres
           <p className="lede">Your cellar is empty.</p>
           <p className="muted">Photograph a label and Pourfolio fills in the rest: ratings, pairings, where it's from and where to buy more.</p>
           <button className="btn primary" onClick={() => go("/add")}>Add your first bottle</button>
+          <a href="#/wishlist">{wishlist.length ? `Wishlist (${wishlist.length})` : "Or start a wishlist of bottles to buy"}</a>
         </div>
       ) : (
         <>
@@ -326,6 +342,7 @@ function Cellar({ state, bottles, locations, placements, open, users, me, refres
               <option value="vintage">Oldest vintage</option>
             </select>
           </div>
+          <div className="chip-row">
           <div className="chips" role="tablist">
             {chips
               .filter(([key, , n]) => key === "all" || n > 0)
@@ -340,6 +357,9 @@ function Cellar({ state, bottles, locations, placements, open, users, me, refres
               </button>
             )}
           </div>
+          {/* Not a filter: the wishlist is its own page, so it sits apart from the chips that are. */}
+          <a className="wish-link" href="#/wishlist">Wishlist{wishlist.length > 0 && <span>{wishlist.length}</span>}</a>
+          </div>
 
           {shown.length === 0 && <p className="muted pad">Nothing matches.</p>}
           <ul className="grid">
@@ -353,8 +373,9 @@ function Cellar({ state, bottles, locations, placements, open, users, me, refres
   );
 }
 
-export function BottleCard({ b, where, why }: { b: Bottle; where: string; why?: string }) {
-  const flag = windowFlag(b);
+/** `window` replaces the usual "Past its window" pill, for lists that already say so and want the years instead. */
+export function BottleCard({ b, where, why, window }: { b: Bottle; where: string; why?: string; window?: ReturnType<typeof windowFlag> }) {
+  const flag = window ?? windowFlag(b);
   return (
     <li>
       <a className={`card ${b.quantity === 0 ? "finished" : ""}`} href={`#/b/${b.id}`}>

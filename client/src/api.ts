@@ -1,4 +1,4 @@
-import type { AiUsageSummary, AppState, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Pour, Scan, Settings, SommelierAnswer, UpdateCheck, User } from "../../shared/types";
+import type { AiUsageSummary, AppState, BarcodeLookup, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Pour, Scan, Settings, SommelierAnswer, StorageUse, UpdateCheck, User, WishlistInput, WishlistItem } from "../../shared/types";
 
 export interface BackupInfo {
   name: string;
@@ -56,6 +56,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 
 export const api = {
   saveAiKey: (key: string) => call<AppState["aiKey"] & { checked: boolean }>("PUT", "/api/ai-key", { key }),
+  storage: () => call<StorageUse>("GET", "/api/storage"),
   updateCheck: (fresh = false) => call<UpdateCheck>("GET", `/api/update-check${fresh ? "?fresh=1" : ""}`),
   aiUsage: () => call<AiUsageSummary[]>("GET", "/api/ai-usage"),
   removeAiKey: () => call<AppState["aiKey"]>("DELETE", "/api/ai-key"),
@@ -65,7 +66,8 @@ export const api = {
   saveSettings: (s: Partial<Settings>) => call<Settings>("PUT", "/api/settings", s),
   bottles: () => call<Bottle[]>("GET", "/api/bottles"),
   bottle: (id: number) => call<{ bottle: Bottle; events: Event[] }>("GET", `/api/bottles/${id}`),
-  createBottle: (b: BottleInput) => call<Bottle>("POST", "/api/bottles", b),
+  /** Save a new bottle. If it came off the wishlist, say which entry, and the server removes it. */
+  createBottle: (b: BottleInput, fromWishlist?: number) => call<Bottle>("POST", "/api/bottles", fromWishlist == null ? b : { ...b, from_wishlist: fromWishlist }),
   updateBottle: (id: number, b: BottleInput) => call<Bottle>("PUT", `/api/bottles/${id}`, b),
   deleteBottle: (id: number) => call<{ ok: true }>("DELETE", `/api/bottles/${id}`),
   research: (id: number) => call<Bottle>("POST", `/api/bottles/${id}/research`),
@@ -74,6 +76,10 @@ export const api = {
   open: () => call<Pour[]>("GET", "/api/open"),
   finish: (pourId: number, rating: number | null, note = "") => call<Pour>("POST", `/api/pours/${pourId}/finish`, { rating, note }),
   rate: (id: number, rating: number | null, note = "") => call<Bottle>("PUT", `/api/bottles/${id}/rating`, { rating, note }),
+  wishlist: () => call<WishlistItem[]>("GET", "/api/wishlist"),
+  addWish: (w: WishlistInput) => call<WishlistItem>("POST", "/api/wishlist", w),
+  updateWish: (id: number, w: WishlistInput) => call<WishlistItem>("PUT", `/api/wishlist/${id}`, w),
+  removeWish: (id: number) => call<{ ok: true }>("DELETE", `/api/wishlist/${id}`),
   users: () => call<User[]>("GET", "/api/users"),
   createUser: (name: string) => call<User>("POST", "/api/users", { name }),
   events: () => call<Event[]>("GET", "/api/events"),
@@ -84,6 +90,7 @@ export const api = {
   scans: () => call<Scan[]>("GET", "/api/scans"),
   retryScan: (id: number) => call<Scan>("POST", `/api/scans/${id}/retry`),
   removeScan: (id: number) => call<{ ok: true }>("DELETE", `/api/scans/${id}`),
+  barcode: (code: string) => call<BarcodeLookup>("GET", `/api/barcode/${encodeURIComponent(code)}`),
   uploadPhoto: (image: string) => call<{ photo: string }>("POST", "/api/photos", { image }),
   locations: () => call<Location[]>("GET", "/api/locations"),
   createLocation: (l: Partial<Location>) => call<Location>("POST", "/api/locations", l),

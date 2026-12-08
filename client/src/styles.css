@@ -208,6 +208,12 @@ input::placeholder, textarea::placeholder { color: #7d7288; }
 .sheet { padding: 16px; background: var(--surface-2); border: 1px solid var(--claret); border-radius: var(--radius); display: grid; gap: 12px; }
 .sheet h2 { font: 600 1.15rem var(--serif); }
 .sheet label { display: grid; gap: 4px; color: var(--muted); font-size: 0.9rem; }
+/* A sheet that has to be answered before carrying on: it rises from the bottom, over the page. */
+.sheet-over { position: fixed; inset: 0; z-index: 30; display: grid; align-items: end; justify-items: center; padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px); background: #0b0710cc; }
+.sheet-over .sheet { width: 100%; max-width: 520px; box-shadow: 0 12px 40px #000a; }
+.sheet-over .actions { align-items: center; }
+.sheet-over .actions .link { min-height: 44px; padding: 0 8px; }
+@media (min-width: 760px) { .sheet-over { align-items: center; } }
 
 /* ---------- Forms ---------- */
 .form { display: grid; gap: 12px; }
@@ -221,6 +227,11 @@ input::placeholder, textarea::placeholder { color: #7d7288; }
 .segmented button.on { background: var(--claret-deep); color: var(--text); font-weight: 600; }
 
 .add-start { display: grid; gap: 12px; max-width: 440px; width: 100%; margin: 24px auto; text-align: center; }
+.add-start .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.add-start .pair .btn { padding: 0 8px; }
+.barcode-entry { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; text-align: left; margin-top: 6px; }
+.barcode-entry label { grid-column: 1 / -1; color: var(--muted); }
+.barcode-entry input { min-width: 0; }
 .reading { display: grid; gap: 16px; justify-items: center; padding-top: 24px; }
 .reading img, .scan-preview { max-height: 46vh; max-width: 100%; border-radius: var(--radius); }
 .scan-preview { max-height: 220px; align-self: center; }
@@ -433,6 +444,15 @@ table.usage th { font-weight: 500; color: var(--muted); }
 .to-rate li a { flex: 1 1 160px; color: var(--text); }
 .to-rate .link { font-size: 0.8rem; color: var(--muted); }
 
+/* Drink soon: one quiet pill on the Cellar page, tucked up under the bottle count */
+.drink-soon-link { align-self: start; margin-top: -8px; }
+/* The view itself: the same cards as the cellar, under plain headings */
+.drink-group { display: grid; gap: 10px; }
+.drink-group h2 { font: 600 1.15rem/1.3 var(--serif); }
+.drink-group h2 span { margin-left: 4px; text-transform: none; letter-spacing: 0; color: var(--muted); font: 400 0.9rem var(--sans); font-variant-numeric: tabular-nums; }
+.drink-group.quiet h2 { font: 600 0.78rem/1.3 var(--sans); text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); }
+.drink-group.quiet .card { background: transparent; }
+
 /* Move suggestions, folded away below the layout */
 .tidy-box > summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; }
 .tidy-box > summary::-webkit-details-marker { display: none; }
@@ -467,6 +487,25 @@ table.usage th { font-weight: 500; color: var(--muted); }
 /* A location of kind "shelf" is still a unit, not a row of chips. */
 .unit.shelf { display: grid; align-items: initial; min-height: 0; }
 
+/* Data store size in Settings */
+.storage { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 10px; }
+.storage li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(40px, 1fr) auto; align-items: center; gap: 12px; }
+.storage .what small { display: block; color: var(--muted); font-size: 0.78rem; }
+.storage .bar-track { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.storage .bar-track i { display: block; height: 100%; border-radius: 4px; background: var(--gold); }
+.storage .how-much { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+/* Wishlist */
+.chip-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.wish-link { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid #e0a93f66; border-radius: 999px; white-space: nowrap; }
+.wish-link:hover { text-decoration: none; border-color: var(--gold); }
+.wish-link span { margin-left: 6px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.wish-add { align-self: start; }
+.wishes > li { list-style: none; }
+.wish-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 8px; }
+.wish-actions .btn { min-height: 40px; }
+.pill.wished { color: var(--ok); }
+.pill.wished:hover { text-decoration: none; color: var(--text); }
 /* Open now: bottles opened and not yet finished. Kept lighter than a box, so the top of the Cellar page stays calm. */
 .open-now h2 { font: 600 0.78rem/1.3 var(--sans); text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); margin-bottom: 2px; }
 .open-now li { display: grid; gap: 2px; padding: 8px 0 6px; border-bottom: 1px solid var(--line); }

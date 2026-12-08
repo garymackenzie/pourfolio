@@ -3,7 +3,7 @@ import { MIGRATIONS } from "./migrations.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fits, isSparkling } from "../shared/placement.js";
-import type { Bottle, BottleInput, Event, Location, Placement, Pour, Research, Settings, User, UserRating, Zone, AiUsage, AiUsageSummary, Scan } from "../shared/types.js";
+import type { Bottle, BottleInput, Event, Location, Placement, Pour, Research, Settings, User, UserRating, Zone, AiUsage, AiUsageSummary, Scan, WishlistInput, WishlistItem } from "../shared/types.js";
 
 export const DATA_DIR = path.resolve(process.env.POURFOLIO_DATA ?? "data");
 export const PHOTO_DIR = path.join(DATA_DIR, "photos");
@@ -470,6 +470,44 @@ export const scans = {
     if (!scan) return [];
     const used = db.prepare("SELECT 1 FROM bottles WHERE photo = ? OR more_photos LIKE ? LIMIT 1");
     return [scan.photo, ...scan.more_photos].filter((f) => f && !used.get(f, `%"${f}"%`));
+  },
+};
+
+// Wishlist text is free-form, but nothing on it needs to be long.
+const WISH_FIELDS: Record<keyof WishlistInput, number> = { name: 200, producer: 200, vintage: 20, style: 80, note: 1000, retailer: 200, price: 40, url: 1000 };
+function cleanWish(input: WishlistInput): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of Object.keys(WISH_FIELDS) as (keyof WishlistInput)[]) {
+    if (key in input) out[key] = str(input[key]).slice(0, WISH_FIELDS[key]);
+  }
+  return out;
+}
+
+/** Bottles the household wants to buy. An entry lasts until it is removed, or the bottle arrives and is added to stock. */
+export const wishlist = {
+  list(): WishlistItem[] {
+    return db.prepare("SELECT * FROM wishlist ORDER BY created_at DESC, id DESC").all() as WishlistItem[];
+  },
+  get(id: number): WishlistItem | null {
+    return (db.prepare("SELECT * FROM wishlist WHERE id = ?").get(id) as WishlistItem | undefined) ?? null;
+  },
+  create(input: WishlistInput, userId: number | null = null): WishlistItem {
+    const values: Record<string, unknown> = cleanWish(input);
+    if (!values.name) throw new Error("A wishlist entry needs a name.");
+    values.added_by = userId;
+    const cols = Object.keys(values);
+    const info = db.prepare(`INSERT INTO wishlist (${cols.join(",")}) VALUES (${cols.map((c) => "@" + c).join(",")})`).run(values);
+    return this.get(Number(info.lastInsertRowid))!;
+  },
+  update(id: number, input: WishlistInput): WishlistItem | null {
+    const values = cleanWish(input);
+    if ("name" in values && !values.name) throw new Error("A wishlist entry needs a name.");
+    const cols = Object.keys(values);
+    if (cols.length) db.prepare(`UPDATE wishlist SET ${cols.map((c) => `${c} = @${c}`).join(",")} WHERE id = @id`).run({ ...values, id });
+    return this.get(id);
+  },
+  remove(id: number) {
+    db.prepare("DELETE FROM wishlist WHERE id = ?").run(id);
   },
 };
 

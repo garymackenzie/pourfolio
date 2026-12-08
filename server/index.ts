@@ -9,9 +9,11 @@ import { aiEnabled, askSommelier, checkKey, estimateUsd, explain, MODEL, orderAd
 import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
 import { listen, tlsStatus } from "./tls.js";
 import { checkForUpdate } from "./update.js";
+import { cleanBarcode, lookUpBarcode } from "./barcode.js";
+import { storageUse } from "./storage.js";
 import { enqueue, resumeScans } from "./scanqueue.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
-import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, pours, ratings, settings, users } from "./db.js";
+import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, pours, ratings, settings, users, wishlist } from "./db.js";
 import type { AppState } from "../shared/types.js";
 
 const app = new Hono();
@@ -71,6 +73,8 @@ app.delete("/api/ai-key", (c) => {
   apiKey.clear();
   return c.json(apiKey.info());
 });
+/** How much room the cellar's data takes on the server. */
+app.get("/api/storage", (c) => c.json(storageUse()));
 /** Is this the newest version? Asked of GitHub at most every ten minutes, or at once with ?fresh=1. */
 app.get("/api/update-check", async (c) => c.json(await checkForUpdate(c.req.query("fresh") === "1")));
 /** What the Claude API calls of the last 30 days used, per kind of call, with an estimated cost. */
@@ -89,7 +93,11 @@ app.post("/api/bottles", async (c) => {
   } catch (err) {
     return c.json({ error: explain(err) }, 400);
   }
-  events.log(who(c), "added", created, created.quantity > 0 ? `${created.quantity} to stock` : "as tried elsewhere");
+  // A bottle that was on the wishlist has arrived: it is stock now, not a wish.
+  const wish = Number.isInteger(body.from_wishlist) ? wishlist.get(body.from_wishlist) : null;
+  if (wish) wishlist.remove(wish.id);
+  const how = created.quantity > 0 ? `${created.quantity} to stock` : "as tried elsewhere";
+  events.log(who(c), "added", created, wish ? `${how}, from the wishlist` : how);
   if (aiEnabled() && body.research !== false) startResearch(created.id);
   return c.json(bottles.get(created.id), 201);
 });
@@ -181,6 +189,29 @@ app.put("/api/bottles/:id/rating", async (c) => {
     events.log(user, "rated", b, [`${rating}★`, note].filter(Boolean).join(" · "));
   }
   return c.json(bottles.get(b.id));
+});
+
+// ---------- Wishlist ----------
+
+app.get("/api/wishlist", (c) => c.json(wishlist.list()));
+app.post("/api/wishlist", async (c) => {
+  try {
+    return c.json(wishlist.create(await bodyOf(c), who(c)), 201);
+  } catch (err) {
+    return c.json({ error: explain(err) }, 400);
+  }
+});
+app.put("/api/wishlist/:id", async (c) => {
+  try {
+    const w = wishlist.update(idOf(c), await bodyOf(c));
+    return w ? c.json(w) : c.json({ error: "That is no longer on the wishlist." }, 404);
+  } catch (err) {
+    return c.json({ error: explain(err) }, 400);
+  }
+});
+app.delete("/api/wishlist/:id", (c) => {
+  wishlist.remove(idOf(c));
+  return c.json({ ok: true });
 });
 
 // ---------- People & history ----------
@@ -287,6 +318,15 @@ app.get("/photos/:file", (c) => {
   });
 });
 
+// ---------- Barcodes ----------
+
+/** Look a barcode up in Open Food Facts. It is free and uses no Claude API credit. */
+app.get("/api/barcode/:code", async (c) => {
+  const code = cleanBarcode(c.req.param("code"));
+  if (!code) return c.json({ error: "A barcode has 8 to 14 digits. Check the number printed under the bars." }, 400);
+  return c.json(await lookUpBarcode(code));
+});
+
 // ---------- Locations ----------
 
 app.get("/api/locations", (c) => c.json(locations.list()));
@@ -381,6 +421,7 @@ app.get("/api/export", (c) => {
     placements: placements.list(),
     events: events.list(undefined, 100000),
     bottles: all,
+    wishlist: wishlist.list(),
   });
 });
 
