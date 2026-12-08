@@ -252,6 +252,30 @@ export interface InsightsStatus {
   rated: number;
 }
 
+/** A run back over the label photos of bottles already in the cellar. */
+export interface RereadStatus {
+  running: boolean;
+  total: number;
+  done: number;
+  failed: number;
+  /** Why the most recent failure happened. */
+  error: string;
+  /** Bottles the run added something to, and what. */
+  changed: { bottle_id: number; name: string; what: string[] }[];
+  /** Whether it was stopped before the end. */
+  stopped: boolean;
+}
+
+export interface RereadPlan {
+  /** Bottles in each scope that have a photo to read. */
+  counts: Record<"other" | "gaps" | "all", number>;
+  /** Bottles in each scope with no photo, which cannot be re-read. */
+  without_photo: Record<"other" | "gaps" | "all", number>;
+  /** What reading one label has cost lately, in US dollars. Null when there is nothing to go on. */
+  est_usd_each: number | null;
+  job: RereadStatus | null;
+}
+
 /** A bottle the household wants to buy. Not stock: it becomes a bottle when it arrives. */
 export interface WishlistItem {
   id: number;
