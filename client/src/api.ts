@@ -2,7 +2,7 @@ import type { AppState, Bottle, BottleInput, Event, Location, OrderAnswer, Place
 
 export interface BackupInfo {
   name: string;
-  kind: "auto" | "manual" | "before-restore";
+  kind: "auto" | "manual" | "before-restore" | "before-upgrade";
   created_at: string;
   size: number;
 }
@@ -25,6 +25,12 @@ export class ApiError extends Error {
   }
 }
 
+// The server can ask for a password at any moment (first visit, or a session that ran out).
+let askToSignIn = () => {};
+export const onSignInNeeded = (fn: () => void) => {
+  askToSignIn = fn;
+};
+
 /** Which profile this device is acting as. Remembered per device, sent with every request. */
 export const me = {
   get: () => Number(localStorage.getItem("pourfolio.user")) || null,
@@ -43,11 +49,14 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
     throw new ApiError("Can't reach the Pourfolio server.");
   }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.signIn) askToSignIn();
   if (!res.ok) throw new ApiError(data.error ?? `Something went wrong (${res.status}).`, data);
   return data as T;
 }
 
 export const api = {
+  signIn: (password: string) => call<{ ok: true }>("POST", "/api/login", { password }),
+  signOut: () => call<{ ok: true }>("POST", "/api/logout"),
   state: () => call<AppState>("GET", "/api/state"),
   saveSettings: (s: Partial<Settings>) => call<Settings>("PUT", "/api/settings", s),
   bottles: () => call<Bottle[]>("GET", "/api/bottles"),

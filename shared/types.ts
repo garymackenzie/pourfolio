@@ -143,6 +143,8 @@ export interface AppState {
   model: string;
   /** The build that is running: a commit id, or "dev". */
   version: string;
+  /** Whether this server asks for a password. */
+  signInRequired: boolean;
 }
 
 export interface ScanResult {

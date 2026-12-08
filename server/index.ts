@@ -1,21 +1,27 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
-import { basicAuth } from "hono/basic-auth";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aiEnabled, askSommelier, explain, MODEL, orderAdvice, researchBottle, scanLabel } from "./ai.js";
+import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
 import { bottles, events, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
 import type { AppState } from "../shared/types.js";
 
 const app = new Hono();
 
-if (process.env.POURFOLIO_PASSWORD) {
-  app.use("*", basicAuth({ username: "pourfolio", password: process.env.POURFOLIO_PASSWORD }));
-}
+app.use("*", securityHeaders);
+/** For health checks: says only that the server is up. */
+app.get("/healthz", (c) => c.json({ ok: true }));
+app.get("/api/session", (c) => c.json({ required: signInRequired, signedIn: isSignedIn(c) }));
+app.post("/api/login", async (c) => signIn(c, ((await c.req.json().catch(() => ({}))) as { password?: unknown })?.password));
+app.post("/api/logout", (c) => signOut(c));
+// The app's own files are public; the cellar (API and photos) is not.
+app.use("/api/*", requireSignIn);
+app.use("/photos/*", requireSignIn);
 
 app.onError((err, c) => {
   console.error(err);
@@ -48,7 +54,7 @@ function startResearch(id: number) {
 
 // ---------- App state & settings ----------
 
-app.get("/api/state", (c) => c.json<AppState>({ settings: settings.get(), aiEnabled: aiEnabled(), model: MODEL, version: process.env.POURFOLIO_VERSION || "dev" }));
+app.get("/api/state", (c) => c.json<AppState>({ settings: settings.get(), aiEnabled: aiEnabled(), model: MODEL, version: process.env.POURFOLIO_VERSION || "dev", signInRequired }));
 app.put("/api/settings", async (c) => c.json(settings.set(await bodyOf(c))));
 
 // ---------- Bottles ----------

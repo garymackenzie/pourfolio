@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { Event, User } from "../../shared/types";
 import { api } from "./api";
 import type { Shared } from "./App";
@@ -29,6 +29,47 @@ function NewProfile({ onCreated, autoFocus }: { onCreated: (u: User) => void; au
 }
 
 /** Shown until this device knows who is using it. */
+/** Shown when the server has a password set and this device has not signed in yet. */
+export function SignIn({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.signIn(password);
+      onDone();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <main className="page center">
+      <h1 className="wordmark">Pourfolio</h1>
+      <form className="who" onSubmit={submit}>
+        <p className="lede">Sign in to open the cellar</p>
+        {/* A username field lets password managers save and fill the password. */}
+        <input type="text" name="username" autoComplete="username" value="pourfolio" readOnly hidden />
+        <input
+          type="password"
+          name="password"
+          autoComplete="current-password"
+          placeholder="Password"
+          aria-label="Password"
+          autoFocus
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        {error && <ErrorNote>{error}</ErrorNote>}
+        <button className="btn primary" disabled={busy || !password}>{busy ? "Signing in…" : "Sign in"}</button>
+        <p className="muted small">This device stays signed in for six months.</p>
+      </form>
+    </main>
+  );
+}
+
 export function WhoAreYou({ users, onPick, onCreated }: { users: User[]; onPick: (id: number) => void; onCreated: (u: User) => void }) {
   return (
     <main className="page center">

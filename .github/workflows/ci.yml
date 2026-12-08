@@ -34,6 +34,13 @@ jobs:
           curl -fsS http://localhost:8080/ | grep -q '<title>Pourfolio</title>'
       - name: Back up and restore through the built server
         run: node scripts/backup-smoke.mjs http://localhost:8080
+      - name: Sign-in, sessions and guess limiting on a server with a password
+        env:
+          POURFOLIO_PASSWORD: ci-only-password
+        run: |
+          POURFOLIO_DATA="$RUNNER_TEMP/data-auth" PORT=8081 node dist/server/index.js &
+          for i in $(seq 1 20); do curl -fsS http://localhost:8081/healthz && break || sleep 0.5; done
+          node scripts/auth-smoke.mjs http://localhost:8081
 
   docker:
     name: Docker image
@@ -43,18 +50,21 @@ jobs:
       - run: docker build --build-arg VERSION=ci-build -t pourfolio:ci .
       - name: Smoke test the container
         run: |
-          docker run -d --name pourfolio -p 8080:8080 pourfolio:ci
-          for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/state && break || sleep 1; done
-          curl -fsS http://localhost:8080/api/state | grep -q '"aiEnabled":false'
+          # Run with a password, as it would be when reachable from the internet.
+          docker run -d --name pourfolio -p 8080:8080 -e POURFOLIO_PASSWORD=ci-only-password pourfolio:ci
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/healthz && break || sleep 1; done
+          curl -fsS -u pourfolio:ci-only-password http://localhost:8080/api/state | grep -q '"aiEnabled":false'
           curl -fsS http://localhost:8080/ | grep -q '<title>Pourfolio</title>'
       - name: Check what the automatic updater relies on
         run: |
           # The label Watchtower looks for, the version shown in Settings, and the health check.
           test "$(docker inspect -f '{{ index .Config.Labels "com.centurylinklabs.watchtower.enable" }}' pourfolio)" = "true"
-          curl -fsS http://localhost:8080/api/state | grep -q '"version":"ci-build"'
+          curl -fsS -u pourfolio:ci-only-password http://localhost:8080/api/state | grep -q '"version":"ci-build"'
           for i in $(seq 1 30); do [ "$(docker inspect -f '{{ .State.Health.Status }}' pourfolio)" = "healthy" ] && break || sleep 2; done
           test "$(docker inspect -f '{{ .State.Health.Status }}' pourfolio)" = "healthy"
       - name: Back up and restore through the container
+        env:
+          POURFOLIO_PASSWORD: ci-only-password
         run: node scripts/backup-smoke.mjs http://localhost:8080
       - if: failure()
         run: docker logs pourfolio || true

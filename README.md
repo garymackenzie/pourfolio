@@ -46,6 +46,7 @@ ghcr.io/garymackenzie/pourfolio:latest
 | Port | `8080` in the container |
 | Volume | a folder of yours mounted at `/data` (database and photos; back this up) |
 | Environment | `ANTHROPIC_API_KEY`, and optionally `POURFOLIO_PASSWORD` |
+| Health check | `GET /healthz` (built into the image) |
 
 ### Synology Container Manager
 
@@ -121,16 +122,61 @@ docker run -d --name pourfolio --restart unless-stopped -p 8080:8080 -v "$PWD/da
 Or build from source with the included compose file: copy `.env.example` to `.env`, add your
 key, and run `docker compose up -d --build`.
 
-On your phone or tablet, open the address and use "Add to Home Screen". The camera works over
-plain HTTP on your home network. If you expose Pourfolio beyond it, put it behind HTTPS and set
-`POURFOLIO_PASSWORD` (the username is `pourfolio`).
+On your phone or tablet, open the address and use "Add to Home Screen".
+
+### HTTPS and access from outside your home
+
+Pourfolio speaks plain HTTP inside the container; something in front of it provides HTTPS. On a
+Synology that is the built-in reverse proxy with a free Let's Encrypt certificate, which gives one
+address, `https://something.synology.me`, that works at home and away.
+
+First, in the Pourfolio container's environment, set:
+
+- `POURFOLIO_PASSWORD` to a long password. Anyone opening the address is asked for it once per
+  device and stays signed in for six months. After 8 wrong passwords an address is locked out
+  for 15 minutes.
+- `POURFOLIO_TRUST_PROXY` = `true`, so the lockout counts the visitor's address and not the
+  reverse proxy's.
+
+Then, in DSM:
+
+1. **A name.** Control Panel, **External Access**, **DDNS**, **Add**. Choose Synology as the
+   provider and pick a hostname, for example `yourname.synology.me`. Leave "Get a certificate
+   from Let's Encrypt" ticked, which also creates the certificate. For a subdomain just for
+   Pourfolio such as `wine.yourname.synology.me`, a wildcard certificate for `*.yourname.synology.me`
+   is offered in Control Panel, **Security**, **Certificate**.
+2. **The reverse proxy.** Control Panel, **Login Portal**, **Advanced**, **Reverse Proxy**,
+   **Create**. Source: protocol HTTPS, your hostname, port `443`, and tick **Enable HSTS**.
+   Destination: protocol HTTP, hostname `localhost`, the local port you gave the container
+   (say `8080`).
+3. **The certificate.** Control Panel, **Security**, **Certificate**, **Settings**, and choose the
+   Let's Encrypt certificate for the reverse proxy entry you just made.
+4. **The router.** Forward port `443` from the internet to the NAS. Forward port `80` too if you
+   want DSM to renew the certificate by itself. Forward nothing else: not the container's own
+   port and not DSM's.
+5. Open `https://yourname.synology.me`, sign in, and add it to your home screen again from that
+   address.
+
+Once that works, use the HTTPS address everywhere, at home too. If it does not open from inside
+your home network, your router does not loop back to itself: add the hostname to your router's
+local DNS pointing at the NAS's local address.
+
+Things to know:
+
+- The password is the only thing between the internet and your cellar, so make it long. Profiles
+  have no passwords of their own.
+- To keep Pourfolio off the public internet entirely, use a private network such as Tailscale on
+  the NAS and your phones instead of steps 1 to 4, and reach it over that. It is more private,
+  but every phone needs the Tailscale app running.
+- Scripts can still use HTTP basic auth with the username `pourfolio`.
 
 ## Configuration
 
 | Variable | Purpose |
 |---|---|
 | `ANTHROPIC_API_KEY` | Enables scanning, research and the sommelier |
-| `POURFOLIO_PASSWORD` | Optional shared password (HTTP basic auth, username `pourfolio`) |
+| `POURFOLIO_PASSWORD` | Optional shared password; each device signs in once. Set it before allowing access from outside |
+| `POURFOLIO_TRUST_PROXY` | Set to `true` behind a reverse proxy, so wrong-password lockouts count the visitor's address |
 | `POURFOLIO_MODEL` | Claude model to use, default `claude-opus-5-5` |
 | `POURFOLIO_DATA` | Data folder, default `./data` (`/data` in Docker) |
 | `PORT` | Default `8080` |
