@@ -1,18 +1,22 @@
 import { useEffect, useState } from "react";
-import type { Bottle, Pour } from "../../shared/types";
+import { isSlotted, suggest } from "../../shared/placement";
+import type { Bottle, Event, Location, Placement, User } from "../../shared/types";
 import { api } from "./api";
 import type { Shared } from "./App";
-import { ErrorNote, go, host, money, safeUrl, Score, Section, Stars, Thumb, title, windowFlag } from "./ui";
+import { EventList } from "./People";
+import { Avatar, average, ErrorNote, go, host, money, safeUrl, Score, Section, Stars, Thumb, title, windowFlag } from "./ui";
 
-export function Detail({ id, state, bottles, locations, refresh }: Shared & { id: number }) {
+export function Detail({ id, state, bottles, locations, placements, users, me, setMe, refresh }: Shared & { id: number }) {
   const b = bottles.find((x) => x.id === id);
-  const [pours, setPours] = useState<Pour[]>([]);
+  const [events, setEvents] = useState<Event[]>([]);
   const [pouring, setPouring] = useState(false);
   const [error, setError] = useState("");
 
+  // Reload the history whenever the bottle changes underneath us.
+  const stamp = b ? `${b.updated_at}|${b.quantity}|${b.ratings.map((r) => r.updated_at).join()}|${placements.length}` : "";
   useEffect(() => {
-    api.bottle(id).then((r) => setPours(r.pours)).catch(() => {});
-  }, [id]);
+    api.bottle(id).then((r) => setEvents(r.events)).catch(() => {});
+  }, [id, stamp]);
 
   if (!b) return <p className="muted pad">That bottle isn't in the cellar. <a href="#/">Back to the cellar</a></p>;
 
@@ -29,6 +33,11 @@ export function Detail({ id, state, bottles, locations, refresh }: Shared & { id
   const r = b.research;
   const flag = windowFlag(b);
   const loc = locations.find((l) => l.id === b.location_id);
+  const mine = placements.filter((p) => p.bottle_id === b.id);
+  const unslotted = b.quantity - mine.length;
+  const anySlotted = locations.some(isSlotted);
+  const tip = unslotted > 0 && anySlotted ? suggest(b, locations, placements, bottles) : null;
+  const myRating = b.ratings.find((x) => x.user_id === me.id);
   const reorder = safeUrl(b.reorder_url) ?? safeUrl(r?.where_to_buy[0]?.url ?? "");
   const facts = [
     b.vintage,
@@ -50,7 +59,7 @@ export function Detail({ id, state, bottles, locations, refresh }: Shared & { id
           <ul className="facts">{facts.map((f, i) => <li key={i}>{f}</li>)}</ul>
           <p className="meta">
             <Score value={r?.consensus_score100} />
-            {b.my_rating != null && <Stars value={b.my_rating} />}
+            {average(b) != null && <Stars value={average(b)} />}
             {flag && <span className={`pill ${flag.tone}`}>{flag.label}</span>}
             <span className="qty">{b.quantity === 0 ? "Finished" : `${b.quantity} in stock`}</span>
           </p>
@@ -67,11 +76,15 @@ export function Detail({ id, state, bottles, locations, refresh }: Shared & { id
       {pouring && (
         <PourSheet
           bottle={b}
+          slots={mine}
+          locations={locations}
+          users={users}
+          me={me}
+          setMe={setMe}
           onCancel={() => setPouring(false)}
-          onDone={(rating, note) =>
+          onDone={(rating, note, placementId) =>
             act(async () => {
-              const res = await api.pour(b.id, rating, note);
-              setPours(res.pours);
+              await api.pour(b.id, rating, note, placementId);
               setPouring(false);
             })
           }
@@ -79,23 +92,77 @@ export function Detail({ id, state, bottles, locations, refresh }: Shared & { id
       )}
 
       <Section title="Where it is">
-        <div className="row">
-          <select
-            aria-label="Location"
-            value={b.location_id ?? ""}
-            onChange={(e) => act(() => api.updateBottle(b.id, { location_id: e.target.value ? Number(e.target.value) : null, shelf: null }))}
-          >
-            <option value="">Not placed</option>
-            {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select>
-          {loc && loc.shelves > 1 && (
-            <select aria-label="Shelf" value={b.shelf ?? ""} onChange={(e) => act(() => api.updateBottle(b.id, { shelf: e.target.value ? Number(e.target.value) : null }))}>
-              <option value="">Any shelf</option>
-              {Array.from({ length: loc.shelves }, (_, i) => <option key={i} value={i + 1}>Shelf {i + 1}{i === 0 ? " (top)" : ""}</option>)}
+        {mine.length > 0 && (
+          <ul className="tags">
+            {mine.map((p) => (
+              <li key={p.id}>
+                <a href={`#/where?focus=${p.id}`}>{locations.find((l) => l.id === p.location_id)?.name} · shelf {p.shelf}, slot {p.slot}</a>
+              </li>
+            ))}
+          </ul>
+        )}
+        {tip && (
+          <div className="tip">
+            <p>
+              <strong>Suggested spot:</strong> {locations.find((l) => l.id === tip.location_id)?.name}, shelf {tip.shelf}, slot {tip.slot}.{" "}
+              <span className="muted">{tip.reason[0].toUpperCase() + tip.reason.slice(1)}.</span>
+            </p>
+            <div className="actions">
+              <button className="btn primary" onClick={() => act(() => api.place({ bottle_id: b.id, location_id: tip.location_id, shelf: tip.shelf, slot: tip.slot }))}>
+                Put it there
+              </button>
+              <a className="btn" href={`#/where?place=${b.id}`}>Choose on the map</a>
+            </div>
+          </div>
+        )}
+        {unslotted > 0 && anySlotted && !tip && b.quantity > 0 && (
+          <p className="muted small">No free slot fits this bottle. <a href={`#/where?place=${b.id}`}>Open the map</a></p>
+        )}
+        {mine.length > 0 && unslotted > 0 && <p className="muted small">{unslotted} more not in a slot yet.</p>}
+        {(mine.length === 0 || (loc && !isSlotted(loc))) && (
+          <div className="row">
+            <select
+              aria-label="Location"
+              value={b.location_id ?? ""}
+              onChange={(e) => act(() => api.updateBottle(b.id, { location_id: e.target.value ? Number(e.target.value) : null, shelf: null }))}
+            >
+              <option value="">Not placed</option>
+              {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
-          )}
-        </div>
+            {loc && !isSlotted(loc) && loc.shelves > 1 && (
+              <select aria-label="Shelf" value={b.shelf ?? ""} onChange={(e) => act(() => api.updateBottle(b.id, { shelf: e.target.value ? Number(e.target.value) : null }))}>
+                <option value="">Any shelf</option>
+                {Array.from({ length: loc.shelves }, (_, i) => <option key={i} value={i + 1}>Shelf {i + 1}{i === 0 ? " (top)" : ""}</option>)}
+              </select>
+            )}
+          </div>
+        )}
         {locations.length === 0 && <p className="muted small"><a href="#/where">Add your fridge or rack</a> to track where bottles live.</p>}
+      </Section>
+
+      <Section title={users.length > 1 ? "Our ratings" : "My rating"}>
+        <ul className="our-ratings">
+          {users.map((u) => {
+            const r = b.ratings.find((x) => x.user_id === u.id);
+            return (
+              <li key={u.id}>
+                <Avatar user={u} />
+                <span className="who-name">{u.name}</span>
+                {u.id === me.id ? (
+                  <Stars value={r?.rating ?? null} onChange={(v) => act(() => api.rate(b.id, v))} />
+                ) : r ? (
+                  <Stars value={r.rating} />
+                ) : (
+                  <span className="muted small">Not rated</span>
+                )}
+                {r?.note && <p className="muted small">{r.note}</p>}
+              </li>
+            );
+          })}
+        </ul>
+        {myRating && (
+          <RatingNote key={`${me.id}-${myRating.note}`} initial={myRating.note} onSave={(note) => act(() => api.rate(b.id, myRating.rating, note))} />
+        )}
       </Section>
 
       {b.research_status === "pending" && (
@@ -190,19 +257,7 @@ export function Detail({ id, state, bottles, locations, refresh }: Shared & { id
 
       {b.notes && <Section title="My notes"><p className="pre">{b.notes}</p></Section>}
 
-      {pours.length > 0 && (
-        <Section title="Pour history">
-          <ul className="pours">
-            {pours.map((p) => (
-              <li key={p.id}>
-                <span className="muted">{p.poured_at.slice(0, 10)}</span>
-                {p.rating != null && <Stars value={p.rating} />}
-                {p.note && <span>{p.note}</span>}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
+      <Section title="History"><EventList events={events} users={users} /></Section>
 
       {r && r.sources.length > 0 && (
         <details className="sources">
@@ -232,19 +287,65 @@ export function Detail({ id, state, bottles, locations, refresh }: Shared & { id
   );
 }
 
-function PourSheet({ bottle, onCancel, onDone }: { bottle: Bottle; onCancel: () => void; onDone: (rating: number | null, note: string) => void }) {
-  const [rating, setRating] = useState<number | null>(bottle.my_rating);
+function RatingNote({ initial, onSave }: { initial: string; onSave: (note: string) => void }) {
+  const [note, setNote] = useState(initial);
+  return (
+    <form className="row" onSubmit={(e) => { e.preventDefault(); onSave(note); }}>
+      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Your note on it" aria-label="Your note" />
+      {note !== initial && <button className="btn">Save</button>}
+    </form>
+  );
+}
+
+function PourSheet({
+  bottle, slots, locations, users, me, setMe, onCancel, onDone,
+}: {
+  bottle: Bottle;
+  slots: Placement[];
+  locations: Location[];
+  users: User[];
+  me: User;
+  setMe: (id: number) => void;
+  onCancel: () => void;
+  onDone: (rating: number | null, note: string, placementId?: number) => void;
+}) {
+  const mine = bottle.ratings.find((r) => r.user_id === me.id);
+  const [rating, setRating] = useState<number | null>(mine?.rating ?? null);
   const [note, setNote] = useState("");
+  const [slot, setSlot] = useState<number | undefined>(slots[0]?.id);
+  useEffect(() => setRating(mine?.rating ?? null), [me.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="sheet" role="dialog" aria-label="Pour one">
       <h2>Pouring one{bottle.quantity > 1 ? `, ${bottle.quantity - 1} left after this` : ", the last of it"}</h2>
-      <label>How was it? <Stars value={rating} onChange={setRating} /></label>
+      {users.length > 1 && (
+        <div className="field">
+          Who's pouring?
+          <div className="chips wrap">
+            {users.map((u) => (
+              <button key={u.id} type="button" className={u.id === me.id ? "on" : ""} onClick={() => setMe(u.id)}>{u.name}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      {slots.length > 1 && (
+        <div className="field">
+          Which one?
+          <div className="chips wrap">
+            {slots.map((p) => (
+              <button key={p.id} type="button" className={p.id === slot ? "on" : ""} onClick={() => setSlot(p.id)}>
+                {locations.find((l) => l.id === p.location_id)?.name} {p.shelf}-{p.slot}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="field">{me.name}, how was it? <Stars value={rating} onChange={setRating} /></div>
       <label>
         A note for next time
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
       </label>
       <div className="actions">
-        <button className="btn primary" onClick={() => onDone(rating, note)}>Cheers</button>
+        <button className="btn primary" onClick={() => onDone(rating, note, slot)}>Cheers</button>
         <button className="btn" onClick={onCancel}>Cancel</button>
       </div>
     </div>

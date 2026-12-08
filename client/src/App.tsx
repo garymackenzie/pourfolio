@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { AppState, Bottle, Category, Location } from "../../shared/types";
-import { api } from "./api";
+import type { AppState, Bottle, Category, Location, Placement, User } from "../../shared/types";
+import { api, me as device } from "./api";
 import { Add, Edit } from "./AddEdit";
 import { Ask } from "./Ask";
 import { Detail } from "./Detail";
+import { Activity, ProfileSwitch, WhoAreYou } from "./People";
 import { SettingsView } from "./Settings";
-import { ErrorNote, go, money, Score, Thumb, title, whereLabel, windowFlag } from "./ui";
+import { average, ErrorNote, go, money, Score, Stars, Thumb, title, whereLabel, windowFlag } from "./ui";
 import { Where } from "./Where";
 
 export interface Shared {
   state: AppState;
   bottles: Bottle[];
   locations: Location[];
+  placements: Placement[];
+  users: User[];
+  me: User;
+  setMe: (id: number) => void;
+  query: URLSearchParams;
   refresh: () => Promise<void>;
 }
 
@@ -33,14 +39,23 @@ export function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [bottles, setBottles] = useState<Bottle[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
+  const [placements, setPlacements] = useState<Placement[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [meId, setMeId] = useState<number | null>(device.get());
   const [error, setError] = useState("");
+  const setMe = (id: number) => {
+    device.set(id);
+    setMeId(id);
+  };
 
   const refresh = useCallback(async () => {
     try {
-      const [s, b, l] = await Promise.all([api.state(), api.bottles(), api.locations()]);
-      setState(s);
+      const [s, b, l, p, u] = await Promise.all([api.state(), api.bottles(), api.locations(), api.placements(), api.users()]);
       setBottles(b);
       setLocations(l);
+      setPlacements(p);
+      setUsers(u);
+      setState(s);
       setError("");
     } catch (e) {
       setError((e as Error).message);
@@ -49,6 +64,20 @@ export function App() {
 
   useEffect(() => {
     refresh();
+  }, [refresh]);
+
+  // Other people change the cellar from their own devices: catch up when this one
+  // comes back into view, and every half minute while it sits open on the counter.
+  useEffect(() => {
+    const onShow = () => document.visibilityState === "visible" && refresh();
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    const t = setInterval(onShow, 30000);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
+      clearInterval(t);
+    };
   }, [refresh]);
 
   // Research runs on the server; keep checking while any bottle is waiting on it.
@@ -68,8 +97,17 @@ export function App() {
     );
   }
 
-  const shared: Shared = { state, bottles, locations, refresh };
-  const parts = route.split("/").filter(Boolean);
+  const me = users.find((u) => u.id === meId);
+  const onCreated = (u: User) => {
+    setUsers((all) => [...all, u]);
+    setMe(u.id);
+    refresh();
+  };
+  if (!me) return <WhoAreYou users={users} onPick={setMe} onCreated={onCreated} />;
+
+  const [path, search = ""] = route.split("?");
+  const shared: Shared = { state, bottles, locations, placements, users, me, setMe, query: new URLSearchParams(search), refresh };
+  const parts = path.split("/").filter(Boolean);
   let view;
   let tab = "cellar";
   if (parts[0] === "b" && parts[1]) {
@@ -80,10 +118,13 @@ export function App() {
     view = <Add {...shared} />;
   } else if (parts[0] === "where") {
     tab = "where";
-    view = <Where {...shared} />;
+    view = <Where key={search} {...shared} />;
   } else if (parts[0] === "ask") {
     tab = "ask";
     view = <Ask {...shared} />;
+  } else if (parts[0] === "activity") {
+    tab = "";
+    view = <Activity {...shared} />;
   } else if (parts[0] === "settings") {
     tab = "settings";
     view = <SettingsView {...shared} />;
@@ -93,6 +134,7 @@ export function App() {
 
   return (
     <>
+      <ProfileSwitch users={users} me={me} onPick={setMe} onCreated={onCreated} />
       <main className="page">
         {error && <ErrorNote>{error}</ErrorNote>}
         {view}
@@ -117,17 +159,18 @@ function Icon({ d }: { d: string }) {
 }
 
 type Filter = "all" | Category | "finished";
-type Sort = "recent" | "name" | "score" | "soon" | "vintage";
+type Sort = "recent" | "name" | "score" | "ours" | "soon" | "vintage";
 
 const SORTS: Record<Sort, (a: Bottle, b: Bottle) => number> = {
   recent: () => 0, // the server already returns newest first
   name: (a, b) => title(a).localeCompare(title(b)),
   score: (a, b) => (b.research?.consensus_score100 ?? -1) - (a.research?.consensus_score100 ?? -1),
+  ours: (a, b) => (average(b) ?? -1) - (average(a) ?? -1),
   soon: (a, b) => (a.research?.drink_until ?? 9999) - (b.research?.drink_until ?? 9999),
   vintage: (a, b) => (a.vintage ?? 9999) - (b.vintage ?? 9999),
 };
 
-function Cellar({ state, bottles, locations }: Shared) {
+function Cellar({ state, bottles, locations, placements }: Shared) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("recent");
   const [q, setQ] = useState("");
@@ -144,14 +187,14 @@ function Cellar({ state, bottles, locations }: Shared) {
       .filter(
         (b) =>
           !needle ||
-          [b.name, b.producer, b.style, b.region, b.country, b.vintage, ...b.varietals, whereLabel(b, locations)]
+          [b.name, b.producer, b.style, b.region, b.country, b.vintage, ...b.varietals, whereLabel(b, locations, placements)]
             .join(" ")
             .toLowerCase()
             .includes(needle),
       )
       .slice()
       .sort(SORTS[sort]);
-  }, [bottles, stock, filter, sort, q, locations]);
+  }, [bottles, stock, filter, sort, q, locations, placements]);
 
   const chips: [Filter, string, number][] = [
     ["all", "All", count()],
@@ -190,7 +233,8 @@ function Cellar({ state, bottles, locations }: Shared) {
             <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort by">
               <option value="recent">Recently added</option>
               <option value="name">Name</option>
-              <option value="score">Highest rated</option>
+              <option value="score">Critics' favourites</option>
+              <option value="ours">Our favourites</option>
               <option value="soon">Drink soonest</option>
               <option value="vintage">Oldest vintage</option>
             </select>
@@ -205,7 +249,7 @@ function Cellar({ state, bottles, locations }: Shared) {
               ))}
             {finished > 0 && (
               <button role="tab" aria-selected={filter === "finished"} className={filter === "finished" ? "on" : ""} onClick={() => setFilter("finished")}>
-                Finished <span>{finished}</span>
+                Finished &amp; tried <span>{finished}</span>
               </button>
             )}
           </div>
@@ -213,7 +257,7 @@ function Cellar({ state, bottles, locations }: Shared) {
           {shown.length === 0 && <p className="muted pad">Nothing matches.</p>}
           <ul className="grid">
             {shown.map((b) => (
-              <BottleCard key={b.id} b={b} where={whereLabel(b, locations)} />
+              <BottleCard key={b.id} b={b} where={whereLabel(b, locations, placements)} />
             ))}
           </ul>
         </>
@@ -234,6 +278,7 @@ export function BottleCard({ b, where, why }: { b: Bottle; where: string; why?: 
           {why && <p className="why">{why}</p>}
           <p className="meta">
             {b.research_status === "pending" ? <span className="pill busy">Researching…</span> : <Score value={b.research?.consensus_score100} />}
+            {average(b) != null && <Stars value={average(b)} />}
             {flag && <span className={`pill ${flag.tone}`}>{flag.label}</span>}
             {where && <span className="pill">{where}</span>}
             {b.quantity !== 1 && <span className="qty">×{b.quantity}</span>}

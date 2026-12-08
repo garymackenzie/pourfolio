@@ -19,6 +19,7 @@ export interface Research {
   pairing_summary: string;
   pairings: string[];
   serving: string;
+  serve_temp_c?: number | null; // absent on research saved before this field existed
   drink_from: number | null;
   drink_until: number | null;
   drink_window_note: string;
@@ -52,7 +53,9 @@ export interface Bottle {
   location_id: number | null;
   shelf: number | null;
   notes: string;
-  my_rating: number | null; // 1-5
+  slot_width: 1 | 2; // 2 for Champagne-shaped bottles that crowd the neighbouring slot
+  added_by: number | null;
+  ratings: UserRating[];
   photo: string;
   research: Research | null;
   research_status: "none" | "pending" | "done" | "error";
@@ -63,14 +66,61 @@ export interface Bottle {
 }
 
 export type BottleInput = Partial<
-  Omit<Bottle, "id" | "research" | "research_status" | "research_error" | "researched_at" | "created_at" | "updated_at">
+  Omit<
+    Bottle,
+    "id" | "research" | "research_status" | "research_error" | "researched_at" | "created_at" | "updated_at" | "ratings" | "added_by"
+  >
 >;
+
+export interface User {
+  id: number;
+  name: string;
+  colour: string;
+}
+
+export interface UserRating {
+  user_id: number;
+  rating: number; // 1-5
+  note: string;
+  updated_at: string;
+}
+
+/** One physical bottle in one slot. A wide bottle also covers slot + 1. */
+export interface Placement {
+  id: number;
+  bottle_id: number;
+  location_id: number;
+  shelf: number;
+  slot: number;
+}
+
+export interface Zone {
+  name: string;
+  from: number; // first shelf, counting from the top
+  to: number;
+  temp_c: number;
+}
+
+export interface Event {
+  id: number;
+  user_id: number | null;
+  user_name: string;
+  bottle_id: number | null;
+  bottle_name: string;
+  action: "added" | "poured" | "removed" | "moved" | "restocked" | "rated" | "edited";
+  detail: string;
+  created_at: string;
+}
 
 export interface Location {
   id: number;
   name: string;
   kind: "fridge" | "rack" | "cellar" | "shelf" | "other";
   shelves: number;
+  slots: number; // slots per shelf; 0 means shelves are tracked without individual slots
+  shelf_slots: Record<string, number>; // per-shelf overrides, keyed by shelf number
+  alternating: boolean; // bottles stored alternately neck-in and neck-out
+  zones: Zone[];
 }
 
 export interface Pour {
@@ -84,6 +134,7 @@ export interface Pour {
 export interface Settings {
   country: string;
   currency: string;
+  shops: string; // favourite retailers, free text
 }
 
 export interface AppState {
@@ -102,4 +153,11 @@ export interface ScanResult {
 export interface SommelierAnswer {
   answer: string;
   picks: { bottle_id: number; why: string }[];
+}
+
+export interface OrderAnswer {
+  answer: string;
+  taste: string;
+  had_before: { bottle_id: number; why: string }[];
+  new_picks: { name: string; producer: string; vintage: string; style: string; why: string; retailer: string; url: string; price: string }[];
 }
