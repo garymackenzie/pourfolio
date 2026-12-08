@@ -105,4 +105,15 @@ CREATE TABLE ai_usage (
   searches INTEGER NOT NULL DEFAULT 0
 );
 `,
+  `
+CREATE TABLE scans (
+  id INTEGER PRIMARY KEY,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  status TEXT NOT NULL DEFAULT 'reading',
+  photo TEXT NOT NULL,
+  more_photos TEXT NOT NULL DEFAULT '[]',
+  result TEXT,
+  error TEXT NOT NULL DEFAULT ''
+);
+`,
 ];

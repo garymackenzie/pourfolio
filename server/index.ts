@@ -5,11 +5,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { apiKey } from "./apikey.js";
-import { aiEnabled, askSommelier, checkKey, estimateUsd, explain, MODEL, orderAdvice, researchBottle, scanLabels } from "./ai.js";
+import { aiEnabled, askSommelier, checkKey, estimateUsd, explain, MODEL, orderAdvice, researchBottle } from "./ai.js";
 import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
 import { listen, tlsStatus } from "./tls.js";
+import { enqueue, resumeScans } from "./scanqueue.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
-import { aiUsage, bottles, events, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
+import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
 import type { AppState } from "../shared/types.js";
 
 const app = new Hono();
@@ -198,11 +199,11 @@ app.delete("/api/placements/:id", (c) => {
 const JPEG = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/;
 const MAX_SCAN_PHOTOS = 4;
 
-/** Read one or more photos of the same bottle (front label, back label). The photos are kept either way. */
-app.post("/api/scan", async (c) => {
+/** Take one or more photos of the same bottle (front label, back label) and read them in the background. */
+app.post("/api/scans", async (c) => {
   if (!aiEnabled()) return c.json({ error: NO_AI }, 503);
   const body = await bodyOf(c);
-  const images: unknown[] = Array.isArray(body.images) ? body.images : body.image ? [body.image] : [];
+  const images: unknown[] = Array.isArray(body.images) ? body.images : [];
   if (!images.length) return c.json({ error: "Expected at least one JPEG photo." }, 400);
   if (images.length > MAX_SCAN_PHOTOS) return c.json({ error: `Up to ${MAX_SCAN_PHOTOS} photos of one bottle can be read at once.` }, 400);
   const data: string[] = [];
@@ -212,19 +213,35 @@ app.post("/api/scan", async (c) => {
     if (m[1].length > 8_000_000) return c.json({ error: "One of those photos is too large." }, 413);
     data.push(m[1]);
   }
-  const files = data.map((d) => {
+  const [photo, ...more_photos] = data.map((d) => {
     const name = `${randomUUID()}.jpg`;
     fs.writeFileSync(path.join(PHOTO_DIR, name), Buffer.from(d, "base64"));
     return name;
   });
-  const [photo, ...more_photos] = files;
-  try {
-    return c.json({ photo, more_photos, ...(await scanLabels(data, settings.get().country)) });
-  } catch (err) {
-    // Keep the photos so the bottle can still be added by hand.
-    console.error("scan failed:", err);
-    return c.json({ error: explain(err), photo, more_photos }, 502);
+  const scan = scans.create(photo, more_photos);
+  enqueue(scan.id);
+  return c.json(scan, 202);
+});
+
+/** Scans being read, and those read and waiting to be checked. */
+app.get("/api/scans", (c) => c.json(scans.list()));
+
+/** Read a scan's photos again, after a failure. */
+app.post("/api/scans/:id/retry", (c) => {
+  if (!aiEnabled()) return c.json({ error: NO_AI }, 503);
+  const scan = scans.get(idOf(c));
+  if (!scan) return c.json({ error: "No such scan." }, 404);
+  if (scan.status === "failed") {
+    scans.reading(scan.id);
+    enqueue(scan.id);
   }
+  return c.json(scans.get(scan.id));
+});
+
+/** Forget a scan: after it has been saved as a bottle, or to discard it. Photos no bottle uses are deleted. */
+app.delete("/api/scans/:id", (c) => {
+  for (const photo of scans.remove(idOf(c))) fs.rm(path.join(PHOTO_DIR, path.basename(photo)), { force: true }, () => {});
+  return c.json({ ok: true });
 });
 
 /** Attach a photo without scanning it (manual entry, or no API key). */
@@ -298,7 +315,7 @@ app.get("/api/backups/:name", (c) => {
   return file ? sendZip(c, fs.readFileSync(file), path.basename(file)) : c.json({ error: "No such backup." }, 404);
 });
 
-const restored = (r: Awaited<ReturnType<typeof restoreBackup>>) => ({
+const restored = (r: Awaited<ReturnType<typeof restoreBackup>>) => (resumeScans(), {
   ok: true,
   bottles: r.restored.bottles,
   backup_made_at: r.restored.created_at,
@@ -357,4 +374,5 @@ const port = Number(process.env.PORT ?? 8080);
 listen(app, port, () => {
   if (!aiEnabled()) console.log("No Anthropic API key yet: add one in Settings to turn on label scanning and research.");
   startBackupSchedule();
+  resumeScans();
 });

@@ -1,4 +1,4 @@
-import type { AiUsageSummary, AppState, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, ScanResult, Settings, SommelierAnswer, User } from "../../shared/types";
+import type { AiUsageSummary, AppState, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Scan, Settings, SommelierAnswer, User } from "../../shared/types";
 
 export interface BackupInfo {
   name: string;
@@ -77,7 +77,10 @@ export const api = {
   placements: () => call<Placement[]>("GET", "/api/placements"),
   place: (p: { id?: number; bottle_id: number; location_id: number; shelf: number; slot: number }) => call<Placement>("POST", "/api/placements", p),
   unplace: (id: number) => call<{ ok: true }>("DELETE", `/api/placements/${id}`),
-  scan: (images: string[]) => call<ScanResult>("POST", "/api/scan", { images }),
+  startScan: (images: string[]) => call<Scan>("POST", "/api/scans", { images }),
+  scans: () => call<Scan[]>("GET", "/api/scans"),
+  retryScan: (id: number) => call<Scan>("POST", `/api/scans/${id}/retry`),
+  removeScan: (id: number) => call<{ ok: true }>("DELETE", `/api/scans/${id}`),
   uploadPhoto: (image: string) => call<{ photo: string }>("POST", "/api/photos", { image }),
   locations: () => call<Location[]>("GET", "/api/locations"),
   createLocation: (l: Partial<Location>) => call<Location>("POST", "/api/locations", l),

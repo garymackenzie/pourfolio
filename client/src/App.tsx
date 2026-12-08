@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { AppState, Bottle, Category, Location, Placement, User } from "../../shared/types";
+import type { AppState, Bottle, Category, Location, Placement, Scan, User } from "../../shared/types";
 import { api, me as device, onSignInNeeded } from "./api";
 import { Add, Edit } from "./AddEdit";
 import { Ask } from "./Ask";
@@ -14,6 +14,8 @@ export interface Shared {
   bottles: Bottle[];
   locations: Location[];
   placements: Placement[];
+  /** Label photos being read in the background, or read and waiting to be checked. */
+  scans: Scan[];
   users: User[];
   me: User;
   setMe: (id: number) => void;
@@ -41,6 +43,7 @@ export function App() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [placements, setPlacements] = useState<Placement[]>([]);
   const [users, setUsers] = useState<User[]>([]);
+  const [scans, setScans] = useState<Scan[]>([]);
   const [meId, setMeId] = useState<number | null>(device.get());
   const [error, setError] = useState("");
   const [signingIn, setSigningIn] = useState(false);
@@ -52,7 +55,8 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [s, b, l, p, u] = await Promise.all([api.state(), api.bottles(), api.locations(), api.placements(), api.users()]);
+      const [s, b, l, p, u, sc] = await Promise.all([api.state(), api.bottles(), api.locations(), api.placements(), api.users(), api.scans()]);
+      setScans(sc);
       setBottles(b);
       setLocations(l);
       setPlacements(p);
@@ -83,7 +87,8 @@ export function App() {
   }, [refresh]);
 
   // Research runs on the server; keep checking while any bottle is waiting on it.
-  const pending = bottles.some((b) => b.research_status === "pending");
+  // Label reading does too.
+  const pending = bottles.some((b) => b.research_status === "pending") || scans.some((x) => x.status === "reading");
   useEffect(() => {
     if (!pending) return;
     const t = setInterval(refresh, 4000);
@@ -119,7 +124,7 @@ export function App() {
   if (!me) return <WhoAreYou users={users} onPick={setMe} onCreated={onCreated} />;
 
   const [path, search = ""] = route.split("?");
-  const shared: Shared = { state, bottles, locations, placements, users, me, setMe, query: new URLSearchParams(search), refresh };
+  const shared: Shared = { state, bottles, locations, placements, scans, users, me, setMe, query: new URLSearchParams(search), refresh };
   const parts = path.split("/").filter(Boolean);
   let view;
   let tab = "cellar";
@@ -128,7 +133,8 @@ export function App() {
     view = parts[2] === "edit" ? <Edit key={id} id={id} {...shared} /> : <Detail key={id} id={id} {...shared} />;
   } else if (parts[0] === "add") {
     tab = "add";
-    view = <Add {...shared} />;
+    const scanId = parts[1] === "scan" ? Number(parts[2]) : undefined;
+    view = <Add key={scanId ?? "new"} scanId={scanId} {...shared} />;
   } else if (parts[0] === "where") {
     tab = "where";
     view = <Where key={search} {...shared} />;
@@ -145,6 +151,7 @@ export function App() {
     view = <Cellar {...shared} />;
   }
 
+  const toCheck = scans.filter((x) => x.status !== "reading").length;
   return (
     <>
       <ProfileSwitch users={users} me={me} onPick={setMe} onCreated={onCreated} />
@@ -155,7 +162,10 @@ export function App() {
       <nav className="tabs" aria-label="Main">
         <a href="#/" className={tab === "cellar" ? "on" : ""}><Icon d="M4 20V9l8-5 8 5v11M9 20v-6h6v6" />Cellar</a>
         <a href="#/where" className={tab === "where" ? "on" : ""}><Icon d="M6 3h12v18H6zM6 9h12M6 15h12" />Where</a>
-        <a href="#/add" className={`add ${tab === "add" ? "on" : ""}`} aria-label="Add a bottle"><Icon d="M12 5v14M5 12h14" /></a>
+        <a href="#/add" className={`add ${tab === "add" ? "on" : ""}`} aria-label={toCheck ? `Add a bottle (${toCheck} scanned and waiting to be checked)` : "Add a bottle"}>
+          <Icon d="M12 5v14M5 12h14" />
+          {toCheck > 0 && <span className="badge">{toCheck}</span>}
+        </a>
         <a href="#/ask" className={tab === "ask" ? "on" : ""}><Icon d="M8 3h8c0 6-1 9-4 10-3-1-4-4-4-10zM12 13v7M8 21h8" />Ask</a>
         <a href="#/settings" className={tab === "settings" ? "on" : ""}><Icon d="M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4" />Settings</a>
       </nav>

@@ -401,3 +401,20 @@ table.usage caption { text-align: left; color: var(--muted); padding-bottom: 0.2
 table.usage th, table.usage td { text-align: right; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
 table.usage th:first-child, table.usage td:first-child { text-align: left; white-space: normal; }
 table.usage th { font-weight: 500; color: var(--muted); }
+
+/* Scans being read in the background */
+.queue { max-width: 520px; margin: 28px auto 0; text-align: left; }
+.queue h2 { font-size: 1rem; margin: 0 0 10px; }
+.queue ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.queue li { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; align-items: center; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.queue li.ready { border-left: 3px solid var(--from-label); }
+.queue li.failed { border-left: 3px solid #e7798c; }
+.queue img { width: 56px; height: 74px; object-fit: cover; border-radius: 8px; }
+.queue p { margin: 0 0 6px; }
+.queue .name { font-weight: 600; }
+.queue .busy-text { color: var(--muted); animation: pulse 1.6s ease-in-out infinite; margin: 0; }
+.queue .discard { font-size: 0.8rem; color: var(--muted); }
+.queue .row { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { .queue .busy-text { animation: none; } }
+.tabs a.add { position: relative; }
+.tabs .badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--gold); color: #1c1420; font-size: 0.7rem; font-weight: 700; line-height: 18px; text-align: center; }

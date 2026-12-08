@@ -198,3 +198,15 @@ export interface AiUsage {
   searches: number;
 }
 export type AiUsageSummary = Omit<AiUsage, "id" | "at"> & { calls: number; /** Estimated cost in US dollars, null when the model's prices are not known. */ est_usd: number | null };
+
+/** A set of label photos being read in the background, waiting to be checked and saved as a bottle. */
+export interface Scan {
+  id: number;
+  created_at: string;
+  /** reading: with the model now. ready: read, waiting to be checked. failed: could not be read; the photos are kept. */
+  status: "reading" | "ready" | "failed";
+  photo: string;
+  more_photos: string[];
+  result: Pick<ScanResult, "draft" | "sources" | "confidence" | "unsure"> | null;
+  error: string;
+}
