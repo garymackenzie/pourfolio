@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { drinkSoon, drinkSoonSummary } from "../../shared/drinksoon";
 import type { AppState, Bottle, Category, Location, Placement, Scan, User } from "../../shared/types";
 import { api, me as device, onSignInNeeded } from "./api";
 import { Add, Edit } from "./AddEdit";
 import { Ask } from "./Ask";
 import { Detail } from "./Detail";
+import { DrinkSoon } from "./DrinkSoon";
 import { Activity, ProfileSwitch, SignIn, WhoAreYou } from "./People";
 import { SettingsView } from "./Settings";
 import { average, ErrorNote, go, money, Score, Stars, Thumb, title, whereLabel, windowFlag } from "./ui";
@@ -152,6 +154,9 @@ export function App() {
   } else if (parts[0] === "ask") {
     tab = "ask";
     view = <Ask {...shared} />;
+  } else if (parts[0] === "drink-soon") {
+    // Reached from the Cellar page, so the Cellar tab stays lit.
+    view = <DrinkSoon {...shared} />;
   } else if (parts[0] === "activity") {
     tab = "";
     view = <Activity {...shared} />;
@@ -252,6 +257,7 @@ function Cellar({ state, bottles, locations, placements, me, refresh }: Shared) 
   const count = (c?: Category) => stock.filter((b) => !c || b.category === c).reduce((n, b) => n + b.quantity, 0);
   const value = stock.reduce((sum, b) => sum + (b.price_paid ?? b.research?.typical_price ?? 0) * b.quantity, 0);
   const finished = bottles.length - stock.length;
+  const soon = useMemo(() => drinkSoonSummary(drinkSoon(stock, new Date().getFullYear())), [stock]);
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -286,6 +292,8 @@ function Cellar({ state, bottles, locations, placements, me, refresh }: Shared) 
           {value > 0 && ` · about ${money(value, state.settings.currency)}`}
         </p>
       </header>
+
+      {soon && <a className="pill warn drink-soon-link" href="#/drink-soon">{soon} ›</a>}
 
       {!state.settings.country && bottles.length > 0 && (
         <p className="note">
@@ -341,8 +349,9 @@ function Cellar({ state, bottles, locations, placements, me, refresh }: Shared) 
   );
 }
 
-export function BottleCard({ b, where, why }: { b: Bottle; where: string; why?: string }) {
-  const flag = windowFlag(b);
+/** `window` replaces the usual "Past its window" pill, for lists that already say so and want the years instead. */
+export function BottleCard({ b, where, why, window }: { b: Bottle; where: string; why?: string; window?: ReturnType<typeof windowFlag> }) {
+  const flag = window ?? windowFlag(b);
   return (
     <li>
       <a className={`card ${b.quantity === 0 ? "finished" : ""}`} href={`#/b/${b.id}`}>
