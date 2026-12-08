@@ -9,8 +9,8 @@ import { aiEnabled, askSommelier, checkKey, estimateUsd, explain, MODEL, orderAd
 import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
 import { listen, tlsStatus } from "./tls.js";
 import { checkForUpdate } from "./update.js";
-import { cleanBarcode, lookUpBarcode } from "./barcode.js";
-import { storageUse } from "./storage.js";
+import { cleanBarcode, fetchProductPhoto, lookUpBarcode } from "./barcode.js";
+import { removeUnusedPhotos, storageUse } from "./storage.js";
 import { enqueue, resumeScans } from "./scanqueue.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
 import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, pours, ratings, settings, users, wishlist } from "./db.js";
@@ -75,6 +75,8 @@ app.delete("/api/ai-key", (c) => {
 });
 /** How much room the cellar's data takes on the server. */
 app.get("/api/storage", (c) => c.json(storageUse()));
+/** Delete photos nothing shows any more. Backups made earlier still hold them. */
+app.post("/api/storage/remove-unused-photos", (c) => c.json(removeUnusedPhotos()));
 /** Is this the newest version? Asked of GitHub at most every ten minutes, or at once with ?fresh=1. */
 app.get("/api/update-check", async (c) => c.json(await checkForUpdate(c.req.query("fresh") === "1")));
 /** What the Claude API calls of the last 30 days used, per kind of call, with an estimated cost. */
@@ -95,7 +97,7 @@ app.post("/api/bottles", async (c) => {
   }
   // A bottle that was on the wishlist has arrived: it is stock now, not a wish.
   const wish = Number.isInteger(body.from_wishlist) ? wishlist.get(body.from_wishlist) : null;
-  if (wish) wishlist.remove(wish.id);
+  if (wish) for (const photo of wishlist.remove(wish.id)) fs.rm(path.join(PHOTO_DIR, path.basename(photo)), { force: true }, () => {});
   const how = created.quantity > 0 ? `${created.quantity} to stock` : "as tried elsewhere";
   events.log(who(c), "added", created, wish ? `${how}, from the wishlist` : how);
   if (aiEnabled() && body.research !== false) startResearch(created.id);
@@ -174,6 +176,15 @@ app.post("/api/pours/:id/finish", async (c) => {
   return c.json(done);
 });
 
+/** Undo an opening made by mistake: the bottle goes back into stock. */
+app.post("/api/pours/:id/put-back", (c) => {
+  const p = pours.putBack(idOf(c));
+  if (!p) return c.json({ error: "That bottle is no longer open, so it cannot be put back." }, 409);
+  const b = bottles.get(p.bottle_id);
+  if (b) events.log(who(c), "restocked", b, `put back: opened by mistake · ${b.quantity} in stock`);
+  return c.json({ ok: true });
+});
+
 /** Set or clear the current profile's rating of a bottle. */
 app.put("/api/bottles/:id/rating", async (c) => {
   const user = who(c);
@@ -210,7 +221,7 @@ app.put("/api/wishlist/:id", async (c) => {
   }
 });
 app.delete("/api/wishlist/:id", (c) => {
-  wishlist.remove(idOf(c));
+  for (const photo of wishlist.remove(idOf(c))) fs.rm(path.join(PHOTO_DIR, path.basename(photo)), { force: true }, () => {});
   return c.json({ ok: true });
 });
 
@@ -324,7 +335,17 @@ app.get("/photos/:file", (c) => {
 app.get("/api/barcode/:code", async (c) => {
   const code = cleanBarcode(c.req.param("code"));
   if (!code) return c.json({ error: "A barcode has 8 to 14 digits. Check the number printed under the bars." }, 400);
-  return c.json(await lookUpBarcode(code));
+  const found = await lookUpBarcode(code);
+  if (found.status !== "found") return c.json(found);
+  // Keep the product's own picture as the bottle's photo, when there is one.
+  const { image_url, ...rest } = found;
+  const photo = image_url ? await fetchProductPhoto(image_url) : null;
+  if (photo) {
+    const name = `${randomUUID()}.jpg`;
+    fs.writeFileSync(path.join(PHOTO_DIR, name), photo);
+    rest.draft.photo = name;
+  }
+  return c.json(rest);
 });
 
 // ---------- Locations ----------

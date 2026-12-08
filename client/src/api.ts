@@ -56,6 +56,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 
 export const api = {
   saveAiKey: (key: string) => call<AppState["aiKey"] & { checked: boolean }>("PUT", "/api/ai-key", { key }),
+  removeUnusedPhotos: () => call<{ removed: number; bytes: number }>("POST", "/api/storage/remove-unused-photos"),
   storage: () => call<StorageUse>("GET", "/api/storage"),
   updateCheck: (fresh = false) => call<UpdateCheck>("GET", `/api/update-check${fresh ? "?fresh=1" : ""}`),
   aiUsage: () => call<AiUsageSummary[]>("GET", "/api/ai-usage"),
@@ -74,6 +75,7 @@ export const api = {
   pour: (id: number, rating: number | null, note: string, placement_id?: number, sure = false, finished = false) =>
     call<Bottle>("POST", `/api/bottles/${id}/pour`, { rating, note, placement_id, sure, finished }),
   open: () => call<Pour[]>("GET", "/api/open"),
+  putBack: (pourId: number) => call<{ ok: true }>("POST", `/api/pours/${pourId}/put-back`),
   finish: (pourId: number, rating: number | null, note = "") => call<Pour>("POST", `/api/pours/${pourId}/finish`, { rating, note }),
   rate: (id: number, rating: number | null, note = "") => call<Bottle>("PUT", `/api/bottles/${id}/rating`, { rating, note }),
   wishlist: () => call<WishlistItem[]>("GET", "/api/wishlist"),

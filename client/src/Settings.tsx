@@ -252,9 +252,16 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
 /** What the cellar's data takes up on the server, largest first. */
 function Storage() {
   const [use, setUse] = useState<StorageUse | null>(null);
+  const [note, setNote] = useState("");
+  const load = () => api.storage().then(setUse, () => setUse(null));
   useEffect(() => {
-    api.storage().then(setUse, () => setUse(null));
+    load();
   }, []);
+  const tidy = () =>
+    api.removeUnusedPhotos().then((r) => {
+      setNote(r.removed ? `Removed ${r.removed} (${size(r.bytes)}).` : "Nothing was removed: photos saved in the last hour are left alone in case a bottle is still being added.");
+      return load();
+    }, (e) => setNote((e as Error).message));
   if (!use) return null;
   const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   const rows = [
@@ -281,9 +288,11 @@ function Storage() {
       </ul>
       {use.photos.unused.files > 0 && (
         <p className="muted small">
-          {count(use.photos.unused.files, "photo")} ({size(use.photos.unused.bytes)}) no longer {use.photos.unused.files === 1 ? "belongs" : "belong"} to any bottle or scan.
+          {count(use.photos.unused.files, "photo")} ({size(use.photos.unused.bytes)}) no longer {use.photos.unused.files === 1 ? "belongs" : "belong"} to any bottle, wish or scan.{" "}
+          <button className="link" onClick={() => confirm("Delete the photos that nothing uses any more? Earlier backups still hold them.") && tidy()}>Remove them</button>
         </p>
       )}
+      {note && <p className="muted small">{note}</p>}
       <p className="muted small">Each backup holds a full copy of the database and photos, so backups are usually the largest part.</p>
     </Section>
   );

@@ -7,7 +7,7 @@ let nextId = 1;
 const bottle = (over: Partial<Bottle>): Bottle => ({
   id: nextId++, category: "wine", name: "", producer: "", vintage: null, style: "", varietals: [], region: "", country: "",
   abv: null, volume_ml: null, quantity: 1, price_paid: null, currency: "GBP", purchased_from: "", purchased_at: "", reorder_url: "",
-  location_id: null, shelf: null, notes: "", special: false, special_note: "", last_poured_at: null, slot_width: 1, added_by: null,
+  location_id: null, shelf: null, notes: "", barcode: "", special: false, special_note: "", last_poured_at: null, slot_width: 1, added_by: null,
   ratings: [], photo: "", more_photos: [], research: null, research_status: "none", research_error: "", researched_at: "",
   created_at: "", updated_at: "", ...over,
 });
@@ -138,9 +138,24 @@ test("adding to a bottle raises stock and fills gaps without overwriting", () =>
   const had = bottle({ name: "Rioja Reserva", producer: "La Rioja Alta", vintage: 2016, quantity: 2, region: "Rioja", photo: "old.jpg", price_paid: 20 });
   const change = addTo(had, {
     name: "rioja reserva", quantity: 3, region: "Rioja Alta", country: "Spain", abv: 13.5, varietals: ["Tempranillo"],
-    photo: "new.jpg", more_photos: ["back.jpg"], price_paid: 25, currency: "EUR", notes: "",
+    photo: "new.jpg", more_photos: ["back.jpg"], price_paid: 25, currency: "EUR", notes: "", purchased_at: "2026-01-05",
   });
-  assert.deepEqual(change, { quantity: 5, varietals: ["Tempranillo"], country: "Spain", abv: 13.5 });
+  // The new batch cost something different, so that is kept as a line in the notes.
+  assert.deepEqual(change, { quantity: 5, varietals: ["Tempranillo"], country: "Spain", abv: 13.5, purchased_at: "2026-01-05", notes: "Added 3 on 2026-01-05: 25 EUR each." });
+});
+
+test("a new batch's price, shop and note are added to the notes, not dropped", () => {
+  const had = bottle({ name: "Rioja Reserva", quantity: 1, price_paid: 20, purchased_from: "Darcy's", notes: "Lovely with lamb." });
+  const change = addTo(had, { quantity: 6, price_paid: 18, currency: "GBP", purchased_from: "The Wine Society", purchased_at: "2026-03-01", notes: "Case offer." });
+  assert.equal(change.notes, "Lovely with lamb.\nAdded 6 on 2026-03-01: 18 GBP each, from The Wine Society. Case offer.");
+  // The same price from the same shop, with nothing new to say, adds no line.
+  assert.equal(addTo(had, { quantity: 1, price_paid: 20, purchased_from: "Darcy's" }).notes, undefined);
+});
+
+test("the same barcode is the same bottle, whatever it is called", () => {
+  const have = [bottle({ id: 1, name: "Jaipur", producer: "Thornbridge", barcode: "5060195920014" }), bottle({ id: 2, name: "Jaipur IPA 330ml" })];
+  assert.equal(findMatch({ name: "Thornbridge Jaipur India Pale Ale", barcode: "5060195920014" }, have)?.id, 1);
+  assert.equal(findMatch({ name: "Something else", barcode: "0000000000000" }, have), null);
 });
 
 test("adding takes the photos, price and place when the record has none", () => {

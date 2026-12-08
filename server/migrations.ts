@@ -141,4 +141,10 @@ CREATE TABLE wishlist (
 ALTER TABLE pours ADD COLUMN finished_at TEXT;
 UPDATE pours SET finished_at = poured_at;
 `,
+  // A barcode on the bottle, so a second scan of it is recognised; and a kind and a picture for wishes.
+  `
+ALTER TABLE bottles ADD COLUMN barcode TEXT NOT NULL DEFAULT '';
+ALTER TABLE wishlist ADD COLUMN category TEXT NOT NULL DEFAULT '';
+ALTER TABLE wishlist ADD COLUMN photo TEXT NOT NULL DEFAULT '';
+`,
 ];

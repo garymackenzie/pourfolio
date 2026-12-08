@@ -517,3 +517,7 @@ table.usage th { font-weight: 500; color: var(--muted); }
 .open-do .stars { margin-left: -3px; }
 .open-do .btn { min-height: 36px; padding: 0 14px; font-size: 0.9rem; }
 .open-finish { display: grid; gap: 10px; padding: 8px 0 6px; }
+
+/* Follow-ups: undo an opening, a picture on a wish */
+.open-undo { font-size: 0.8rem; color: var(--muted); justify-self: start; }
+.wish-photo { width: 64px; height: 86px; object-fit: cover; border-radius: 8px; flex: none; }
