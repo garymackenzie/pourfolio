@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Smoke test the built server
+        run: |
+          POURFOLIO_DATA="$RUNNER_TEMP/data" PORT=8080 node dist/server/index.js &
+          for i in $(seq 1 20); do curl -fsS http://localhost:8080/api/state && break || sleep 0.5; done
+          curl -fsS http://localhost:8080/api/state | grep -q '"aiEnabled":false'
+          curl -fsS http://localhost:8080/ | grep -q '<title>Pourfolio</title>'
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t pourfolio:ci .
+      - name: Smoke test the container
+        run: |
+          docker run -d --name pourfolio -p 8080:8080 pourfolio:ci
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/state && break || sleep 1; done
+          curl -fsS http://localhost:8080/api/state | grep -q '"aiEnabled":false'
+          curl -fsS http://localhost:8080/ | grep -q '<title>Pourfolio</title>'
+      - if: failure()
+        run: docker logs pourfolio || true

@@ -1,0 +1,245 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { AppState, Bottle, Category, Location } from "../../shared/types";
+import { api } from "./api";
+import { Add, Edit } from "./AddEdit";
+import { Ask } from "./Ask";
+import { Detail } from "./Detail";
+import { SettingsView } from "./Settings";
+import { ErrorNote, go, money, Score, Thumb, title, whereLabel, windowFlag } from "./ui";
+import { Where } from "./Where";
+
+export interface Shared {
+  state: AppState;
+  bottles: Bottle[];
+  locations: Location[];
+  refresh: () => Promise<void>;
+}
+
+function useHash(): string {
+  const [hash, setHash] = useState(location.hash.slice(1) || "/");
+  useEffect(() => {
+    const on = () => {
+      setHash(location.hash.slice(1) || "/");
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return hash;
+}
+
+export function App() {
+  const route = useHash();
+  const [state, setState] = useState<AppState | null>(null);
+  const [bottles, setBottles] = useState<Bottle[]>([]);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async () => {
+    try {
+      const [s, b, l] = await Promise.all([api.state(), api.bottles(), api.locations()]);
+      setState(s);
+      setBottles(b);
+      setLocations(l);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  // Research runs on the server; keep checking while any bottle is waiting on it.
+  const pending = bottles.some((b) => b.research_status === "pending");
+  useEffect(() => {
+    if (!pending) return;
+    const t = setInterval(refresh, 4000);
+    return () => clearInterval(t);
+  }, [pending, refresh]);
+
+  if (!state) {
+    return (
+      <main className="page center">
+        <h1 className="wordmark">Pourfolio</h1>
+        {error ? <ErrorNote>{error}</ErrorNote> : <p className="muted">Opening the cellar…</p>}
+      </main>
+    );
+  }
+
+  const shared: Shared = { state, bottles, locations, refresh };
+  const parts = route.split("/").filter(Boolean);
+  let view;
+  let tab = "cellar";
+  if (parts[0] === "b" && parts[1]) {
+    const id = Number(parts[1]);
+    view = parts[2] === "edit" ? <Edit key={id} id={id} {...shared} /> : <Detail key={id} id={id} {...shared} />;
+  } else if (parts[0] === "add") {
+    tab = "add";
+    view = <Add {...shared} />;
+  } else if (parts[0] === "where") {
+    tab = "where";
+    view = <Where {...shared} />;
+  } else if (parts[0] === "ask") {
+    tab = "ask";
+    view = <Ask {...shared} />;
+  } else if (parts[0] === "settings") {
+    tab = "settings";
+    view = <SettingsView {...shared} />;
+  } else {
+    view = <Cellar {...shared} />;
+  }
+
+  return (
+    <>
+      <main className="page">
+        {error && <ErrorNote>{error}</ErrorNote>}
+        {view}
+      </main>
+      <nav className="tabs" aria-label="Main">
+        <a href="#/" className={tab === "cellar" ? "on" : ""}><Icon d="M4 20V9l8-5 8 5v11M9 20v-6h6v6" />Cellar</a>
+        <a href="#/where" className={tab === "where" ? "on" : ""}><Icon d="M6 3h12v18H6zM6 9h12M6 15h12" />Where</a>
+        <a href="#/add" className={`add ${tab === "add" ? "on" : ""}`} aria-label="Add a bottle"><Icon d="M12 5v14M5 12h14" /></a>
+        <a href="#/ask" className={tab === "ask" ? "on" : ""}><Icon d="M8 3h8c0 6-1 9-4 10-3-1-4-4-4-10zM12 13v7M8 21h8" />Ask</a>
+        <a href="#/settings" className={tab === "settings" ? "on" : ""}><Icon d="M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4" />Settings</a>
+      </nav>
+    </>
+  );
+}
+
+function Icon({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+type Filter = "all" | Category | "finished";
+type Sort = "recent" | "name" | "score" | "soon" | "vintage";
+
+const SORTS: Record<Sort, (a: Bottle, b: Bottle) => number> = {
+  recent: () => 0, // the server already returns newest first
+  name: (a, b) => title(a).localeCompare(title(b)),
+  score: (a, b) => (b.research?.consensus_score100 ?? -1) - (a.research?.consensus_score100 ?? -1),
+  soon: (a, b) => (a.research?.drink_until ?? 9999) - (b.research?.drink_until ?? 9999),
+  vintage: (a, b) => (a.vintage ?? 9999) - (b.vintage ?? 9999),
+};
+
+function Cellar({ state, bottles, locations }: Shared) {
+  const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<Sort>("recent");
+  const [q, setQ] = useState("");
+
+  const stock = useMemo(() => bottles.filter((b) => b.quantity > 0), [bottles]);
+  const count = (c?: Category) => stock.filter((b) => !c || b.category === c).reduce((n, b) => n + b.quantity, 0);
+  const value = stock.reduce((sum, b) => sum + (b.price_paid ?? b.research?.typical_price ?? 0) * b.quantity, 0);
+  const finished = bottles.length - stock.length;
+
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (filter === "finished" ? bottles.filter((b) => b.quantity === 0) : stock)
+      .filter((b) => filter === "all" || filter === "finished" || b.category === filter)
+      .filter(
+        (b) =>
+          !needle ||
+          [b.name, b.producer, b.style, b.region, b.country, b.vintage, ...b.varietals, whereLabel(b, locations)]
+            .join(" ")
+            .toLowerCase()
+            .includes(needle),
+      )
+      .slice()
+      .sort(SORTS[sort]);
+  }, [bottles, stock, filter, sort, q, locations]);
+
+  const chips: [Filter, string, number][] = [
+    ["all", "All", count()],
+    ["wine", "Wine", count("wine")],
+    ["beer", "Beer", count("beer")],
+    ["cider", "Cider", count("cider")],
+    ["other", "Other", count("other")],
+  ];
+
+  return (
+    <>
+      <header className="masthead">
+        <h1 className="wordmark">Pourfolio</h1>
+        <p className="muted">
+          {count() === 0 ? "Nothing in stock yet" : `${count()} bottle${count() === 1 ? "" : "s"} in stock`}
+          {value > 0 && ` · about ${money(value, state.settings.currency)}`}
+        </p>
+      </header>
+
+      {!state.settings.country && bottles.length > 0 && (
+        <p className="note">
+          <a href="#/settings">Set your country and currency</a> so prices and places to re-order are local to you.
+        </p>
+      )}
+
+      {bottles.length === 0 ? (
+        <div className="empty">
+          <p className="lede">Your cellar is empty.</p>
+          <p className="muted">Photograph a label and Pourfolio fills in the rest: ratings, pairings, where it's from and where to buy more.</p>
+          <button className="btn primary" onClick={() => go("/add")}>Add your first bottle</button>
+        </div>
+      ) : (
+        <>
+          <div className="toolbar">
+            <input type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+            <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort by">
+              <option value="recent">Recently added</option>
+              <option value="name">Name</option>
+              <option value="score">Highest rated</option>
+              <option value="soon">Drink soonest</option>
+              <option value="vintage">Oldest vintage</option>
+            </select>
+          </div>
+          <div className="chips" role="tablist">
+            {chips
+              .filter(([key, , n]) => key === "all" || n > 0)
+              .map(([key, label, n]) => (
+                <button key={key} role="tab" aria-selected={filter === key} className={filter === key ? "on" : ""} onClick={() => setFilter(key)}>
+                  {label} <span>{n}</span>
+                </button>
+              ))}
+            {finished > 0 && (
+              <button role="tab" aria-selected={filter === "finished"} className={filter === "finished" ? "on" : ""} onClick={() => setFilter("finished")}>
+                Finished <span>{finished}</span>
+              </button>
+            )}
+          </div>
+
+          {shown.length === 0 && <p className="muted pad">Nothing matches.</p>}
+          <ul className="grid">
+            {shown.map((b) => (
+              <BottleCard key={b.id} b={b} where={whereLabel(b, locations)} />
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
+export function BottleCard({ b, where, why }: { b: Bottle; where: string; why?: string }) {
+  const flag = windowFlag(b);
+  return (
+    <li>
+      <a className={`card ${b.quantity === 0 ? "finished" : ""}`} href={`#/b/${b.id}`}>
+        <Thumb b={b} />
+        <div className="card-body">
+          <h3>{title(b)}</h3>
+          <p className="muted sub">{[b.vintage, b.style, b.region || b.country].filter(Boolean).join(" · ")}</p>
+          {why && <p className="why">{why}</p>}
+          <p className="meta">
+            {b.research_status === "pending" ? <span className="pill busy">Researching…</span> : <Score value={b.research?.consensus_score100} />}
+            {flag && <span className={`pill ${flag.tone}`}>{flag.label}</span>}
+            {where && <span className="pill">{where}</span>}
+            {b.quantity !== 1 && <span className="qty">×{b.quantity}</span>}
+          </p>
+        </div>
+      </a>
+    </li>
+  );
+}
