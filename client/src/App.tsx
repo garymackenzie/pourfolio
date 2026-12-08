@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AppState, Bottle, Category, Location, Placement, Scan, User } from "../../shared/types";
+import type { AppState, Bottle, Category, Location, Placement, Pour, Scan, User } from "../../shared/types";
 import { api, me as device, onSignInNeeded } from "./api";
 import { Add, Edit } from "./AddEdit";
 import { Ask } from "./Ask";
 import { Detail } from "./Detail";
+import { OpenNow } from "./Open";
 import { Activity, ProfileSwitch, SignIn, WhoAreYou } from "./People";
 import { SettingsView } from "./Settings";
 import { average, ErrorNote, go, money, Score, Stars, Thumb, title, whereLabel, windowFlag } from "./ui";
@@ -16,6 +17,8 @@ export interface Shared {
   placements: Placement[];
   /** Label photos being read in the background, or read and waiting to be checked. */
   scans: Scan[];
+  /** Bottles that have been opened and not yet finished, longest open first. */
+  open: Pour[];
   users: User[];
   me: User;
   setMe: (id: number) => void;
@@ -44,6 +47,7 @@ export function App() {
   const [placements, setPlacements] = useState<Placement[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [scans, setScans] = useState<Scan[]>([]);
+  const [open, setOpen] = useState<Pour[]>([]);
   const [meId, setMeId] = useState<number | null>(device.get());
   const [error, setError] = useState("");
   const [signingIn, setSigningIn] = useState(false);
@@ -63,8 +67,9 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [s, b, l, p, u, sc] = await Promise.all([api.state(), api.bottles(), api.locations(), api.placements(), api.users(), api.scans()]);
+      const [s, b, l, p, u, sc, o] = await Promise.all([api.state(), api.bottles(), api.locations(), api.placements(), api.users(), api.scans(), api.open()]);
       setScans(sc);
+      setOpen(o);
       // The server has been updated under this page: its code no longer matches the server's.
       loaded.current ??= s.version;
       if (s.version !== loaded.current) setOutdated(true);
@@ -135,7 +140,7 @@ export function App() {
   if (!me) return <WhoAreYou users={users} onPick={setMe} onCreated={onCreated} />;
 
   const [path, search = ""] = route.split("?");
-  const shared: Shared = { state, bottles, locations, placements, scans, users, me, setMe, query: new URLSearchParams(search), refresh };
+  const shared: Shared = { state, bottles, locations, placements, scans, open, users, me, setMe, query: new URLSearchParams(search), refresh };
   const parts = path.split("/").filter(Boolean);
   let view;
   let tab = "cellar";
@@ -219,12 +224,16 @@ const skipped = {
   add: (k: string) => localStorage.setItem("pourfolio.rate-later", JSON.stringify([...skipped.get(), k].slice(-200))),
 };
 
-/** Bottles opened lately that this person has not rated yet. */
-function ToRate({ bottles, me, refresh }: Pick<Shared, "bottles" | "me" | "refresh">) {
+/**
+ * Bottles opened lately that this person has not rated yet. One that is still open is not
+ * asked about here: it is listed under "Open now", with its stars, until it is finished.
+ */
+function ToRate({ bottles, open, me, refresh }: Pick<Shared, "bottles" | "open" | "me" | "refresh">) {
   const [, redraw] = useState(0);
   const since = Date.now() - TO_RATE_DAYS * 86_400_000;
   const gone = skipped.get();
   const waiting = bottles
+    .filter((b) => !open.some((p) => p.bottle_id === b.id))
     .filter((b) => b.last_poured_at && Date.parse(b.last_poured_at.replace(" ", "T") + "Z") > since)
     .filter((b) => !b.ratings.some((r) => r.user_id === me.id) && !gone.includes(`${me.id}:${b.id}:${b.last_poured_at}`))
     .sort((a, b) => (b.last_poured_at ?? "").localeCompare(a.last_poured_at ?? ""));
@@ -245,7 +254,7 @@ function ToRate({ bottles, me, refresh }: Pick<Shared, "bottles" | "me" | "refre
   );
 }
 
-function Cellar({ state, bottles, locations, placements, me, refresh }: Shared) {
+function Cellar({ state, bottles, locations, placements, open, users, me, refresh }: Shared) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("recent");
   const [q, setQ] = useState("");
@@ -295,7 +304,8 @@ function Cellar({ state, bottles, locations, placements, me, refresh }: Shared) 
         </p>
       )}
 
-      <ToRate bottles={bottles} me={me} refresh={refresh} />
+      <OpenNow pours={open} bottles={bottles} users={users} me={me} refresh={refresh} />
+      <ToRate bottles={bottles} open={open} me={me} refresh={refresh} />
 
       {bottles.length === 0 ? (
         <div className="empty">

@@ -14,10 +14,24 @@ const old = new Database(path.join(dir, "pourfolio.db"));
 old.exec(MIGRATIONS[0]);
 old.pragma("user_version = 1");
 old.prepare("INSERT INTO bottles (name, quantity) VALUES ('From the old version', 3)").run();
+old.prepare("INSERT INTO pours (bottle_id, poured_at, rating) VALUES (1, '2024-05-01 19:30:00', 4), (1, '2025-01-12 20:00:00', NULL)").run();
 old.close();
 
-const { bottles, PRE_UPGRADE_FILE } = await import("./db.js");
+const { bottles, pours, PRE_UPGRADE_FILE } = await import("./db.js");
 const { keepPreUpgradeBackup, listBackups, backupPath, restoreBackup } = await import("./backup.js");
+
+test("bottles poured before open bottles were tracked come through as finished", () => {
+  assert.deepEqual(pours.open(), [], "nobody's history turns into a shelf of open bottles");
+  assert.deepEqual(
+    bottles.pours(1).map((p) => [p.poured_at, p.finished_at, p.rating]),
+    [["2025-01-12 20:00:00", "2025-01-12 20:00:00", null], ["2024-05-01 19:30:00", "2024-05-01 19:30:00", 4]],
+  );
+  // One opened after the update is open until it is finished.
+  bottles.pour(1, null, null, "");
+  assert.equal(pours.open().length, 1);
+  assert.ok(pours.finish(pours.open()[0].id, null, null, ""));
+  bottles.update(1, { quantity: 3 });
+});
 
 test("an update that changes the database keeps a backup of it as it was", async () => {
   assert.ok(MIGRATIONS.length > 1, "this test needs at least one upgrade step");

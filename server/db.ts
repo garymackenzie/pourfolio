@@ -199,13 +199,18 @@ export const bottles = {
       "UPDATE bottles SET research = ?, research_status = 'done', research_error = '', researched_at = datetime('now') WHERE id = ?",
     ).run(JSON.stringify(research), id);
   },
-  /** Take one bottle out of stock, free its slot and log the pour. */
-  pour(id: number, userId: number | null, rating: number | null, note: string, placementId?: number): Bottle | null {
+  /**
+   * Take one bottle out of stock, free its slot and log the pour. The bottle is then open,
+   * until it is marked finished; `finished` says it was finished there and then.
+   */
+  pour(id: number, userId: number | null, rating: number | null, note: string, placementId?: number, finished = false): Bottle | null {
     const tx = db.transaction(() => {
       const b = this.get(id);
       if (!b) return null;
       db.prepare("UPDATE bottles SET quantity = MAX(quantity - 1, 0), updated_at = datetime('now') WHERE id = ?").run(id);
-      db.prepare("INSERT INTO pours (bottle_id, user_id, rating, note) VALUES (?, ?, ?, ?)").run(id, userId, rating, note);
+      db.prepare("INSERT INTO pours (bottle_id, user_id, rating, note, finished_at) VALUES (?, ?, ?, ?, CASE WHEN ? THEN datetime('now') END)").run(
+        id, userId, rating, note, finished ? 1 : 0,
+      );
       if (rating != null && userId != null) ratings.set(userId, id, rating, note);
       if (placementId != null) db.prepare("DELETE FROM placements WHERE id = ? AND bottle_id = ?").run(placementId, id);
       placements.trim(id, Math.max(b.quantity - 1, 0));
@@ -215,6 +220,37 @@ export const bottles = {
   },
   pours(id: number): Pour[] {
     return db.prepare("SELECT * FROM pours WHERE bottle_id = ? ORDER BY poured_at DESC, id DESC").all(id) as Pour[];
+  },
+};
+
+/** Opened bottles. One with no finished_at is still open somewhere in the house. */
+export const pours = {
+  get(id: number): Pour | null {
+    return (db.prepare("SELECT * FROM pours WHERE id = ?").get(id) as Pour | undefined) ?? null;
+  },
+  /** Bottles that are open now, the longest open first. */
+  open(): Pour[] {
+    return db.prepare("SELECT * FROM pours WHERE finished_at IS NULL ORDER BY poured_at, id").all() as Pour[];
+  },
+  /**
+   * Mark an open bottle finished, with the finisher's rating and note if they gave one.
+   * Returns null if it was not open: two people may both tap Finished, and only the first counts.
+   */
+  finish(id: number, userId: number | null, rating: number | null, note: string): Pour | null {
+    const tx = db.transaction(() => {
+      const done = db
+        .prepare(
+          `UPDATE pours SET finished_at = datetime('now'), rating = COALESCE(?, rating),
+             note = CASE WHEN ? = '' THEN note ELSE ? END
+           WHERE id = ? AND finished_at IS NULL`,
+        )
+        .run(rating, note, note, id);
+      if (!done.changes) return null;
+      const p = this.get(id)!;
+      if (rating != null && userId != null) ratings.set(userId, p.bottle_id, rating, note);
+      return p;
+    });
+    return tx();
   },
 };
 

@@ -120,4 +120,10 @@ CREATE TABLE scans (
 ALTER TABLE bottles ADD COLUMN special INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE bottles ADD COLUMN special_note TEXT NOT NULL DEFAULT '';
 `,
+  // An opened bottle stays open until someone says it is finished: finished_at is empty until then.
+  // Everything poured before this existed was finished long ago, so it is marked as such.
+  `
+ALTER TABLE pours ADD COLUMN finished_at TEXT;
+UPDATE pours SET finished_at = poured_at;
+`,
 ];

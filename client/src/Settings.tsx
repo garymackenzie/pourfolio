@@ -45,7 +45,7 @@ export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shar
           <button className="btn">Add</button>
         </form>
         <ErrorNote>{userError}</ErrorNote>
-        <p className="muted small">Each person keeps their own ratings, and the history shows who added, moved and poured what. Switch any time from the corner of the screen.</p>
+        <p className="muted small">Each person keeps their own ratings, and the history shows who added, moved and opened what. Switch any time from the corner of the screen.</p>
       </Section>
 
       <Section title="Where you are and where you shop">

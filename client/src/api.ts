@@ -1,4 +1,4 @@
-import type { AiUsageSummary, AppState, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Scan, Settings, SommelierAnswer, UpdateCheck, User } from "../../shared/types";
+import type { AiUsageSummary, AppState, Bottle, BottleInput, Event, Location, OrderAnswer, Placement, Pour, Scan, Settings, SommelierAnswer, UpdateCheck, User } from "../../shared/types";
 
 export interface BackupInfo {
   name: string;
@@ -69,8 +69,10 @@ export const api = {
   updateBottle: (id: number, b: BottleInput) => call<Bottle>("PUT", `/api/bottles/${id}`, b),
   deleteBottle: (id: number) => call<{ ok: true }>("DELETE", `/api/bottles/${id}`),
   research: (id: number) => call<Bottle>("POST", `/api/bottles/${id}/research`),
-  pour: (id: number, rating: number | null, note: string, placement_id?: number, sure = false) =>
-    call<Bottle>("POST", `/api/bottles/${id}/pour`, { rating, note, placement_id, sure }),
+  pour: (id: number, rating: number | null, note: string, placement_id?: number, sure = false, finished = false) =>
+    call<Bottle>("POST", `/api/bottles/${id}/pour`, { rating, note, placement_id, sure, finished }),
+  open: () => call<Pour[]>("GET", "/api/open"),
+  finish: (pourId: number, rating: number | null, note = "") => call<Pour>("POST", `/api/pours/${pourId}/finish`, { rating, note }),
   rate: (id: number, rating: number | null, note = "") => call<Bottle>("PUT", `/api/bottles/${id}/rating`, { rating, note }),
   users: () => call<User[]>("GET", "/api/users"),
   createUser: (name: string) => call<User>("POST", "/api/users", { name }),

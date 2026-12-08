@@ -88,7 +88,7 @@ export function WhoAreYou({ users, onPick, onCreated }: { users: User[]; onPick:
         )}
         <p className="muted small">
           {users.length
-            ? "Or add someone new. Ratings and who added or poured what are kept per person."
+            ? "Or add someone new. Ratings and who added or opened what are kept per person."
             : "Add your name to start. Anyone you share the cellar with can add theirs, and each of you keeps your own ratings."}
         </p>
         <NewProfile onCreated={onCreated} autoFocus={users.length === 0} />
@@ -135,7 +135,8 @@ export function ProfileSwitch({ users, me, onPick, onCreated }: { users: User[];
 
 const VERB: Record<Event["action"], string> = {
   added: "added",
-  poured: "poured",
+  poured: "opened",
+  finished: "finished",
   removed: "removed",
   moved: "moved",
   restocked: "restocked",
