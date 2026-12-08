@@ -394,3 +394,10 @@ label > span { display: flex; justify-content: space-between; align-items: basel
 .scan-previews .scan-preview { flex: 0 0 auto; }
 .more-photos { display: flex; gap: 8px; overflow-x: auto; margin: 8px 0; }
 .more-photos img { width: 72px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+
+/* AI usage summary in Settings */
+table.usage { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin: 0.75rem 0 0.25rem; }
+table.usage caption { text-align: left; color: var(--muted); padding-bottom: 0.25rem; }
+table.usage th, table.usage td { text-align: right; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.usage th:first-child, table.usage td:first-child { text-align: left; white-space: normal; }
+table.usage th { font-weight: 500; color: var(--muted); }

@@ -181,3 +181,20 @@ export interface OrderAnswer {
   had_before: { bottle_id: number; why: string }[];
   new_picks: { name: string; producer: string; vintage: string; style: string; why: string; retailer: string; url: string; price: string }[];
 }
+
+/** One call to the Claude API (which may be several requests), as billed. */
+export interface AiUsage {
+  id: number;
+  at: string;
+  kind: "scan" | "research" | "sommelier" | "order";
+  model: string;
+  requests: number;
+  /** Input tokens billed at the full rate. */
+  input_tokens: number;
+  cache_write_tokens: number;
+  cache_read_tokens: number;
+  output_tokens: number;
+  /** Web searches made. */
+  searches: number;
+}
+export type AiUsageSummary = Omit<AiUsage, "id" | "at"> & { calls: number; /** Estimated cost in US dollars, null when the model's prices are not known. */ est_usd: number | null };

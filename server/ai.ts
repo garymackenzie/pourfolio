@@ -1,10 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { apiKey } from "./apikey.js";
+import { aiUsage } from "./db.js";
 import { betaZodOutputFormat, betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import { SCAN_FIELDS, type Bottle, type OrderAnswer, type Research, type ScanField, type ScanResult, type Settings, type SommelierAnswer, type User } from "../shared/types.js";
+import { SCAN_FIELDS, type AiUsage, type Bottle, type OrderAnswer, type Research, type ScanField, type ScanResult, type Settings, type SommelierAnswer, type User } from "../shared/types.js";
 
-export const MODEL = process.env.POURFOLIO_MODEL ?? "claude-opus-5-5";
+export const MODEL = process.env.POURFOLIO_MODEL ?? "claude-sonnet-5-5";
 export const aiEnabled = () => apiKey.get() !== "";
 
 // One client per key, so a key changed in Settings takes effect on the next request.
@@ -42,6 +43,93 @@ export function explain(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+// ---------- Usage ----------
+
+type Kind = AiUsage["kind"];
+
+/** Keep a record of what a call used. Never lets bookkeeping fail the call itself. */
+function record(kind: Kind, messages: Anthropic.Beta.BetaMessage[]) {
+  if (!messages.length) return;
+  try {
+    const sum = (f: (u: Anthropic.Beta.BetaUsage) => number | null | undefined) => messages.reduce((n, m) => n + (f(m.usage) ?? 0), 0);
+    aiUsage.record({
+      kind,
+      model: messages[messages.length - 1]!.model,
+      requests: messages.length,
+      input_tokens: sum((u) => u.input_tokens),
+      cache_write_tokens: sum((u) => u.cache_creation_input_tokens),
+      cache_read_tokens: sum((u) => u.cache_read_input_tokens),
+      output_tokens: sum((u) => u.output_tokens),
+      searches: sum((u) => u.server_tool_use?.web_search_requests),
+    });
+  } catch (err) {
+    console.error("Could not record AI usage:", err);
+  }
+}
+
+// US dollars per million tokens: input, output. Cache reads cost a tenth of input, cache writes 1.25 times.
+const PRICES: [prefix: string, input: number, output: number][] = [
+  ["claude-opus-5-5", 4, 20],
+  ["claude-sonnet-5-5", 2, 10],
+];
+const SEARCH_USD = 10 / 1000;
+
+/** Estimated cost of some usage in US dollars, or null when the model's prices are not known here. */
+export function estimateUsd(u: Pick<AiUsage, "model" | "input_tokens" | "cache_write_tokens" | "cache_read_tokens" | "output_tokens" | "searches">): number | null {
+  const price = PRICES.find(([prefix]) => u.model.startsWith(prefix));
+  if (!price) return null;
+  const [, input, output] = price;
+  const tokens = (u.input_tokens * input + u.cache_write_tokens * input * 1.25 + u.cache_read_tokens * input * 0.1 + u.output_tokens * output) / 1e6;
+  return tokens + u.searches * SEARCH_USD;
+}
+
+type RunnerParams = Parameters<Anthropic["beta"]["messages"]["toolRunner"]>[0];
+
+/**
+ * Run a search-then-file conversation and stop the moment the filing tool has been called.
+ * Left to itself the runner would send one more request after the tool runs, carrying every
+ * search result again, only to hear the model say it is finished.
+ */
+async function runUntilFiled(kind: Kind, params: RunnerParams, filed: () => boolean): Promise<Anthropic.Beta.BetaMessage | undefined> {
+  const runner = client().beta.messages.toolRunner(params);
+  const seen: Anthropic.Beta.BetaMessage[] = [];
+  try {
+    for await (const message of runner) {
+      seen.push(message as Anthropic.Beta.BetaMessage);
+      await runner.generateToolResponse();
+      if (filed()) break;
+    }
+  } finally {
+    record(kind, seen);
+  }
+  return seen[seen.length - 1];
+}
+
+/** Drop empty values from data sent to the model: they cost tokens and say nothing. */
+function compact<T extends Record<string, unknown>>(o: T): Partial<T> {
+  const empty = (v: unknown) => v == null || v === "" || (Array.isArray(v) && v.every(empty));
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => !empty(v))) as Partial<T>;
+}
+
+// Web search results lean towards the searcher's country when it is known.
+const COUNTRY_CODES: Record<string, string> = {
+  "united kingdom": "GB", uk: "GB", "great britain": "GB", britain: "GB", england: "GB", scotland: "GB", wales: "GB", "northern ireland": "GB",
+  "united states": "US", usa: "US", "united states of america": "US", america: "US",
+  ireland: "IE", france: "FR", germany: "DE", spain: "ES", italy: "IT", portugal: "PT", netherlands: "NL", belgium: "BE",
+  switzerland: "CH", austria: "AT", sweden: "SE", norway: "NO", denmark: "DK", finland: "FI", poland: "PL",
+  canada: "CA", australia: "AU", "new zealand": "NZ", "south africa": "ZA", japan: "JP", singapore: "SG", "hong kong": "HK",
+};
+function webSearch(max_uses: number, country = "") {
+  const c = country.trim();
+  const code = /^[A-Za-z]{2}$/.test(c) ? c.toUpperCase().replace("UK", "GB") : COUNTRY_CODES[c.toLowerCase()];
+  return {
+    type: "web_search_20260318" as const,
+    name: "web_search" as const,
+    max_uses,
+    ...(code ? { user_location: { type: "approximate" as const, country: code } } : {}),
+  };
+}
+
 // ---------- Label scan ----------
 
 const Source = z.enum(["label", "lookup", "blank"]);
@@ -49,7 +137,7 @@ const ScanSchema = z.object({
   category: z.enum(["wine", "beer", "cider", "other"]),
   name: z.string().describe("The wine/beer/cider name as a person would say it, without the producer or vintage"),
   producer: z.string().describe("Winery, brewery or cidery. Empty if not identifiable"),
-  vintage: z.number().int().nullable().describe("Year printed on a label. Null for non-vintage or if no label shows it; never looked up"),
+  vintage: z.number().int().nullable().describe("Vintage year printed on a label. Null for non-vintage or if no label shows it; never looked up"),
   style: z.string().describe('Short style, e.g. "Red", "White", "Rosé", "Sparkling", "IPA", "Stout", "Dry cider"'),
   varietals: z.array(z.string()).describe("Grapes, hops or apple varieties"),
   region: z.string().describe("Appellation or region, most specific first"),
@@ -71,7 +159,9 @@ Work in two passes.
 1. Read every photo and take down what is printed: back labels often carry the grapes, alcohol, size, region and importer that the front leaves out. Keep the original spelling and accents of names.
 2. For fields no label shows, fill them in when you can do so reliably. Some follow firmly from what is printed (a Chablis is Chardonnay from Burgundy, France). For the rest, search the web for this exact product, using the producer, name and vintage you read, and use what the producer's own page or reputable retailers say about it: typically the grapes or blend, region, country, style and alcohol.
 
-Never look up or guess the vintage or the bottle size: those describe the bottle in the owner's hand, so they come from a label or stay empty. If the photos do not identify the product well enough to search for it, do not search; leave the unknown fields empty. A blank is better than a wrong guess: the owner checks the form before saving.
+Never look up or guess the vintage or the bottle size: those describe the bottle in the owner's hand, so they come from a label or stay empty. A vintage is the harvest year, printed on its own or beside the name; a founding date ("since 1875"), a lot or bottling code, or a best-before date is not one.
+
+Search only when it will fill a field that is still empty: if the labels and what follows from them already cover everything, save without searching. One search naming the producer, the name and the vintage is normally enough. If the photos do not identify the product well enough to search for it, do not search; leave the unknown fields empty. A blank is better than a wrong guess: the owner checks the form before saving.
 
 Mark each field's source honestly as "label", "lookup" or "blank". The owner sees looked-up fields in a different colour so they know which ones to double-check. When you are done, call save_details once.`;
 
@@ -83,7 +173,7 @@ export interface ScanOutput {
 }
 
 /** Read one or more photos of the same bottle, then look up what the labels do not say. */
-export async function scanLabels(jpegsBase64: string[]): Promise<ScanOutput> {
+export async function scanLabels(jpegsBase64: string[], country = ""): Promise<ScanOutput> {
   const filed: { out?: z.infer<typeof ScanSchema> } = {};
   const save = betaZodTool({
     name: "save_details",
@@ -94,14 +184,14 @@ export async function scanLabels(jpegsBase64: string[]): Promise<ScanOutput> {
       return "Saved.";
     },
   });
-  const final = await client().beta.messages.toolRunner({
+  const final = await runUntilFiled("scan", {
     model: MODEL,
     max_tokens: 8000,
     max_iterations: 6,
     ...FALLBACK,
     system: SCAN_SYSTEM,
     output_config: { effort: "low" },
-    tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 3 }, save],
+    tools: [webSearch(3, country), save],
     messages: [
       {
         role: "user",
@@ -114,10 +204,10 @@ export async function scanLabels(jpegsBase64: string[]): Promise<ScanOutput> {
         ],
       },
     ],
-  });
+  }, () => filed.out !== undefined);
   const out = filed.out;
   if (!out) {
-    if (final.stop_reason === "refusal") throw new Error("The model declined to read this photo.");
+    if (final?.stop_reason === "refusal") throw new Error("The model declined to read this photo.");
     throw new Error("Could not read the label. Try a sharper photo, or enter the details by hand.");
   }
   const { confidence, unsure, sources: claimed, ...draft } = out;
@@ -175,7 +265,7 @@ For re-ordering, look for retailers that ship to the owner's country and list th
 
 Tasting notes, pairings, serving advice and background can draw on your own knowledge where search adds nothing. Write plainly, for a curious drinker rather than a trade buyer.
 
-Search efficiently: a handful of well-chosen queries is usually enough. When you have what you need, call save_research.`;
+Search efficiently. Start with one query naming the producer, the name and the vintage, read what it returns, then search again only for what is still missing: usually critic or community scores, a current price, or a favourite shop's listing. Do not repeat a search to confirm something you already have. When you have what you need, call save_research.`;
 
 function describe(b: Bottle): string {
   const lines = [
@@ -214,19 +304,19 @@ export async function researchBottle(b: Bottle, s: Settings): Promise<Research> 
     .filter(Boolean)
     .join(" ");
 
-  const final = await client().beta.messages.toolRunner({
+  const final = await runUntilFiled("research", {
     model: MODEL,
     max_tokens: 16000,
     max_iterations: 8,
     ...FALLBACK,
     system: RESEARCH_SYSTEM,
     output_config: { effort: "medium" },
-    tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 8 }, save],
+    tools: [webSearch(8, s.country), save],
     messages: [{ role: "user", content: `${describe(b)}\n\n${owner}` }],
-  });
+  }, () => filed.research !== undefined);
 
   if (filed.research) return filed.research;
-  if (final.stop_reason === "refusal") throw new Error("The model declined to research this bottle.");
+  if (final?.stop_reason === "refusal") throw new Error("The model declined to research this bottle.");
   throw new Error("Research finished without filing any findings. Try again.");
 }
 
@@ -248,12 +338,12 @@ const SommelierSchema = z.object({
   picks: z.array(z.object({ bottle_id: z.number().int(), why: z.string().describe("One sentence") })),
 });
 
-const SOMMELIER_SYSTEM = `You are the sommelier for one household's cellar of wine, beer and cider. You are given the bottles currently in stock as JSON and a question, usually about what to open for a meal, an occasion or a mood.
+const SOMMELIER_SYSTEM = `You are the sommelier for one household's cellar of wine, beer and cider. You are given the bottles currently in stock as JSON (fields with nothing recorded are left out) and a question, usually about what to open for a meal, an occasion or a mood.
 
 Recommend from what is in stock: up to three picks, best first, each identified by its bottle id. Take drinking windows into account, and favour bottles that should be drunk soon over ones that will improve with time when both suit. The household's own star ratings (1 to 5) say what they like; where people in the household disagree about a bottle, say so. If nothing in stock fits well, say so honestly and name the closest option, and in the answer say what kind of bottle would be worth buying for this.`;
 
 export async function askSommelier(question: string, stock: Bottle[], users: User[], forIds: number[]): Promise<SommelierAnswer> {
-  const inventory = stock.map((b) => ({
+  const inventory = stock.map((b) => compact({
     id: b.id,
     category: b.category,
     name: [b.producer, b.name, b.vintage].filter(Boolean).join(" "),
@@ -262,10 +352,12 @@ export async function askSommelier(question: string, stock: Bottle[], users: Use
     region: [b.region, b.country].filter(Boolean).join(", "),
     quantity: b.quantity,
     household_ratings: ratingsByName(b, users),
-    score: b.research?.consensus_score100 ?? null,
-    tasting: b.research?.tasting_notes ?? "",
-    pairs_with: b.research?.pairings ?? [],
-    drink_window: b.research ? [b.research.drink_from, b.research.drink_until, b.research.drink_window_note] : null,
+    score: b.research?.consensus_score100,
+    tasting: b.research?.tasting_notes,
+    pairs_with: b.research?.pairings,
+    drink_from: b.research?.drink_from,
+    drink_until: b.research?.drink_until,
+    drink_window: b.research?.drink_window_note,
     notes: b.notes,
   }));
   const res = await client().beta.messages.parse({
@@ -281,6 +373,7 @@ export async function askSommelier(question: string, stock: Bottle[], users: Use
       },
     ],
   });
+  record("sommelier", [res]);
   if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("The sommelier could not answer that.");
   const ids = new Set(stock.map((b) => b.id));
   return { answer: res.parsed_output.answer, picks: res.parsed_output.picks.filter((p) => ids.has(p.bottle_id)) };
@@ -306,7 +399,7 @@ const OrderSchema = z.object({
   ),
 });
 
-const ORDER_SYSTEM = `You advise one household on what wine, beer or cider to buy for a meal, occasion or mood. You are given every bottle they have recorded, in stock or finished, with each person's star ratings (1 to 5) and notes, then a question. Use web search to find what they can actually order, then file your advice by calling save_advice exactly once.
+const ORDER_SYSTEM = `You advise one household on what wine, beer or cider to buy for a meal, occasion or mood. You are given every bottle they have recorded, in stock or finished, with each person's star ratings (1 to 5) and notes (fields with nothing recorded are left out), then a question. Use web search to find what they can actually order, then file your advice by calling save_advice exactly once.
 
 Give two kinds of recommendation:
 
@@ -315,6 +408,8 @@ had_before: bottles from their own record that suit the question and that they r
 new_picks: up to four bottles they have not recorded, chosen to suit the question and to match their taste. Work their taste out from the ratings: which styles, grapes, regions, producers and price range score well with them, and what they marked down. Every new pick must be something you saw listed for sale in your search results, with its product page URL and listed price. Do not recommend from memory alone: a bottle they cannot find is no use to them.
 
 If they name favourite shops, search those first and prefer them when they stock something suitable; fill in from other retailers that deliver to their country when they do not. Say in the answer when a pick is from a favourite shop.
+
+Search efficiently: decide from their record what styles to look for, then search for those at the favourite shops or retailers in their country. Do not search for bottles already in their record.
 
 If they have rated very little, say so in taste and lean on what generally suits the dish.`;
 
@@ -329,7 +424,7 @@ export async function orderAdvice(question: string, all: Bottle[], users: User[]
       return "Saved.";
     },
   });
-  const record = all.map((b) => ({
+  const history = all.map((b) => compact({
     id: b.id,
     category: b.category,
     name: [b.producer, b.name, b.vintage].filter(Boolean).join(" "),
@@ -340,7 +435,7 @@ export async function orderAdvice(question: string, all: Bottle[], users: User[]
     paid: b.price_paid != null ? `${b.price_paid} ${b.currency}` : null,
     bought_from: b.purchased_from,
     household_ratings: ratingsByName(b, users),
-    pairs_with: b.research?.pairings ?? [],
+    pairs_with: b.research?.pairings,
   }));
   const context = [
     s.shops ? `Favourite shops: ${s.shops}.` : "",
@@ -352,18 +447,18 @@ export async function orderAdvice(question: string, all: Bottle[], users: User[]
     .filter(Boolean)
     .join(" ");
 
-  const final = await client().beta.messages.toolRunner({
+  const final = await runUntilFiled("order", {
     model: MODEL,
     max_tokens: 16000,
     max_iterations: 8,
     ...FALLBACK,
     system: ORDER_SYSTEM,
     output_config: { effort: "medium" },
-    tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 8 }, save],
-    messages: [{ role: "user", content: `Their record:\n${JSON.stringify(record)}\n\n${context}\n\nQuestion: ${question}` }],
-  });
+    tools: [webSearch(8, s.country), save],
+    messages: [{ role: "user", content: `Their record:\n${JSON.stringify(history)}\n\n${context}\n\nQuestion: ${question}` }],
+  }, () => filed.advice !== undefined);
   if (!filed.advice) {
-    if (final.stop_reason === "refusal") throw new Error("The model declined to answer that.");
+    if (final?.stop_reason === "refusal") throw new Error("The model declined to answer that.");
     throw new Error("The search finished without any advice. Try again.");
   }
   const rated = new Set(all.filter((b) => b.ratings.length).map((b) => b.id));

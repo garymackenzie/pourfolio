@@ -174,7 +174,7 @@ Things to know:
 | `POURFOLIO_HTTP_PORT` | Plain-HTTP port used alongside HTTPS, default `8000` |
 | `POURFOLIO_ACME_DIRECTORY` | Certificate authority to ask: default Let's Encrypt, `staging` for its test service, or any ACME directory URL |
 | `POURFOLIO_TRUST_PROXY` | Set to `true` behind a reverse proxy, so wrong-password lockouts count the visitor's address |
-| `POURFOLIO_MODEL` | Claude model to use, default `claude-opus-5-5` |
+| `POURFOLIO_MODEL` | Claude model to use, default `claude-sonnet-5-5`. `claude-opus-5-5` is more capable and costs about twice as much per call; Settings shows what the last 30 days used |
 | `POURFOLIO_DATA` | Data folder, default `./data` (`/data` in Docker) |
 | `PORT` | Default `8080` (HTTPS when a TLS setting is on) |
 | `POURFOLIO_BACKUP_DIR` | Where automatic backups are kept, default `backups` inside the data folder |
