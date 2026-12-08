@@ -141,6 +141,8 @@ export interface AppState {
   settings: Settings;
   aiEnabled: boolean;
   model: string;
+  /** The build that is running: a commit id, or "dev". */
+  version: string;
 }
 
 export interface ScanResult {

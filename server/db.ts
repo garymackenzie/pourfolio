@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { MIGRATIONS } from "./migrations.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fits, isSparkling } from "../shared/placement.js";
@@ -11,97 +12,10 @@ fs.mkdirSync(PHOTO_DIR, { recursive: true });
 export const DB_FILE = path.join(DATA_DIR, "pourfolio.db");
 
 // Schema changes are numbered and applied once each; the count lives in SQLite's user_version.
-const MIGRATIONS: string[] = [
-  `
-CREATE TABLE IF NOT EXISTS locations (
-  id INTEGER PRIMARY KEY,
-  name TEXT NOT NULL,
-  kind TEXT NOT NULL DEFAULT 'fridge',
-  shelves INTEGER NOT NULL DEFAULT 1
-);
-CREATE TABLE IF NOT EXISTS bottles (
-  id INTEGER PRIMARY KEY,
-  category TEXT NOT NULL DEFAULT 'wine',
-  name TEXT NOT NULL,
-  producer TEXT NOT NULL DEFAULT '',
-  vintage INTEGER,
-  style TEXT NOT NULL DEFAULT '',
-  varietals TEXT NOT NULL DEFAULT '[]',
-  region TEXT NOT NULL DEFAULT '',
-  country TEXT NOT NULL DEFAULT '',
-  abv REAL,
-  volume_ml INTEGER,
-  quantity INTEGER NOT NULL DEFAULT 1,
-  price_paid REAL,
-  currency TEXT NOT NULL DEFAULT '',
-  purchased_from TEXT NOT NULL DEFAULT '',
-  purchased_at TEXT NOT NULL DEFAULT '',
-  reorder_url TEXT NOT NULL DEFAULT '',
-  location_id INTEGER REFERENCES locations(id) ON DELETE SET NULL,
-  shelf INTEGER,
-  notes TEXT NOT NULL DEFAULT '',
-  my_rating INTEGER,
-  photo TEXT NOT NULL DEFAULT '',
-  research TEXT,
-  research_status TEXT NOT NULL DEFAULT 'none',
-  research_error TEXT NOT NULL DEFAULT '',
-  researched_at TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE TABLE IF NOT EXISTS pours (
-  id INTEGER PRIMARY KEY,
-  bottle_id INTEGER NOT NULL REFERENCES bottles(id) ON DELETE CASCADE,
-  poured_at TEXT NOT NULL DEFAULT (datetime('now')),
-  rating INTEGER,
-  note TEXT NOT NULL DEFAULT ''
-);
-CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-`,
-  `
-CREATE TABLE users (
-  id INTEGER PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  colour TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE TABLE ratings (
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  bottle_id INTEGER NOT NULL REFERENCES bottles(id) ON DELETE CASCADE,
-  rating INTEGER NOT NULL,
-  note TEXT NOT NULL DEFAULT '',
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  PRIMARY KEY (user_id, bottle_id)
-);
-CREATE TABLE events (
-  id INTEGER PRIMARY KEY,
-  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  user_name TEXT NOT NULL DEFAULT '',
-  bottle_id INTEGER REFERENCES bottles(id) ON DELETE SET NULL,
-  bottle_name TEXT NOT NULL DEFAULT '',
-  action TEXT NOT NULL,
-  detail TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE TABLE placements (
-  id INTEGER PRIMARY KEY,
-  bottle_id INTEGER NOT NULL REFERENCES bottles(id) ON DELETE CASCADE,
-  location_id INTEGER NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
-  shelf INTEGER NOT NULL,
-  slot INTEGER NOT NULL,
-  UNIQUE (location_id, shelf, slot)
-);
-ALTER TABLE pours ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
-ALTER TABLE bottles ADD COLUMN added_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
-ALTER TABLE bottles ADD COLUMN slot_width INTEGER NOT NULL DEFAULT 1;
-ALTER TABLE locations ADD COLUMN slots INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE locations ADD COLUMN shelf_slots TEXT NOT NULL DEFAULT '{}';
-ALTER TABLE locations ADD COLUMN alternating INTEGER NOT NULL DEFAULT 1;
-ALTER TABLE locations ADD COLUMN zones TEXT NOT NULL DEFAULT '[]';
-UPDATE bottles SET slot_width = 2 WHERE lower(style) LIKE '%spark%' OR lower(style) LIKE '%champ%';
-`,
-];
-function open(): Database.Database {
+/** A copy of the database as an older version of Pourfolio left it, taken just before this version upgraded it. */
+export const PRE_UPGRADE_FILE = `${DB_FILE}.before-upgrade`;
+
+function open(startup = false): Database.Database {
   const d = new Database(DB_FILE);
   d.pragma("journal_mode = WAL");
   d.pragma("foreign_keys = ON");
@@ -109,6 +23,12 @@ function open(): Database.Database {
   if (applied > MIGRATIONS.length) {
     d.close();
     throw new Error("This database was made by a newer version of Pourfolio. Update Pourfolio to open it.");
+  }
+  if (startup && applied > 0 && applied < MIGRATIONS.length) {
+    // An update is about to change the database: keep a copy of it as it was.
+    fs.rmSync(PRE_UPGRADE_FILE, { force: true });
+    d.prepare("VACUUM INTO ?").run(PRE_UPGRADE_FILE);
+    console.log(`Upgrading the database from version ${applied} to ${MIGRATIONS.length}; a backup of it as it was is being kept.`);
   }
   MIGRATIONS.slice(applied).forEach((sql, i) => {
     d.transaction(() => {
@@ -123,7 +43,7 @@ function open(): Database.Database {
   return d;
 }
 
-let db = open();
+let db = open(true);
 
 /** Whole-database operations, for backup and restore. */
 export const database = {

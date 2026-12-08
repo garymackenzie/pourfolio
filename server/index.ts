@@ -48,7 +48,7 @@ function startResearch(id: number) {
 
 // ---------- App state & settings ----------
 
-app.get("/api/state", (c) => c.json<AppState>({ settings: settings.get(), aiEnabled: aiEnabled(), model: MODEL }));
+app.get("/api/state", (c) => c.json<AppState>({ settings: settings.get(), aiEnabled: aiEnabled(), model: MODEL, version: process.env.POURFOLIO_VERSION || "dev" }));
 app.put("/api/settings", async (c) => c.json(settings.set(await bodyOf(c))));
 
 // ---------- Bottles ----------

@@ -60,8 +60,57 @@ ghcr.io/garymackenzie/pourfolio:latest
      https://platform.claude.com).
 5. Open `http://<your-nas>:8080`.
 
-To update later: download the `latest` tag again in **Registry**, then in **Container** choose
-**Action**, **Reset** (your data is in the mounted folder, not the container).
+To update by hand: download the `latest` tag again in **Registry**, then in **Container** choose
+**Action**, **Reset** (your data is in the mounted folder, not the container). Or set up automatic
+updates, below.
+
+### Automatic updates
+
+Every change merged to `main` is published as a new `latest` image. A small updater container,
+[Watchtower](https://github.com/nicholas-fedor/watchtower) (the maintained fork), can run beside
+Pourfolio, check for a new image every few minutes, and recreate the Pourfolio container with the
+same port, volume and environment when one appears. Nothing on your network is opened to the
+internet: the NAS only makes outgoing requests to the registry.
+
+The Pourfolio image carries the label `com.centurylinklabs.watchtower.enable=true`, and the
+settings below tell Watchtower to touch only labelled containers, so your other containers are
+left alone.
+
+On a Synology, in Container Manager:
+
+1. In **Registry**, switch back to Docker Hub, search for `nickfedor/watchtower`, and download
+   the `latest` tag.
+2. In **Image**, select it and choose **Run**. Name it `watchtower` and turn on auto-restart.
+3. Volume: choose **Add File** and map `/var/run/docker.sock` to `/var/run/docker.sock`. If the
+   file picker will not offer it, use the SSH command below instead.
+4. Environment:
+   - `WATCHTOWER_LABEL_ENABLE` = `true` (only update labelled containers)
+   - `WATCHTOWER_POLL_INTERVAL` = `300` (check every 5 minutes)
+   - `WATCHTOWER_CLEANUP` = `true` (remove the old image after updating)
+   - `TZ` = your time zone, for example `Europe/London`
+
+Or over SSH, on a Synology or any other Docker host:
+
+```bash
+sudo docker run -d --name watchtower --restart unless-stopped -v /var/run/docker.sock:/var/run/docker.sock -e WATCHTOWER_LABEL_ENABLE=true -e WATCHTOWER_POLL_INTERVAL=300 -e WATCHTOWER_CLEANUP=true nickfedor/watchtower
+```
+
+Things to know:
+
+- **The image must be pullable.** GitHub makes a new package private. Either make it public (on
+  GitHub: your profile, **Packages**, `pourfolio`, **Package settings**, **Change visibility**),
+  or give Watchtower a login: create a GitHub token with only the `read:packages` scope, put it
+  in a Docker `config.json` with an entry for `ghcr.io`, mount that file at `/config.json` in the
+  Watchtower container, and see Watchtower's registry documentation for the details.
+- **Your data is safe across updates.** It lives in the mounted `/data` folder. When an update
+  changes the database, Pourfolio first saves it as it was as a "before an update" backup, listed
+  in Settings with the others.
+- **Checking it worked.** Settings shows the build that is running. Watchtower's log (in
+  Container Manager, **Container**, `watchtower`, **Log**) records each check and update.
+- **Pinning a version.** To stop following `main`, run a fixed tag such as `sha-1a2b3c4` instead
+  of `latest`; Watchtower only updates when the tag you run changes.
+- Watchtower has access to the Docker socket, which is full control of Docker on the NAS. That is
+  what lets it recreate containers; it is also why it is limited to labelled containers here.
 
 ### Any other Docker host
 
@@ -107,6 +156,8 @@ layouts, settings) and every photo.
   mistaken restore can be undone from the same screen.
 - **Automatic backups** are made every 24 hours while the app is running and the newest 14 are
   kept. They are listed in Settings, where each can be downloaded or restored.
+- **Before an update** changes the database, a copy of it as it was is saved automatically (the
+  newest 3 are kept).
 - A backup from an older version of Pourfolio restores into a newer one; the reverse is refused.
 
 Automatic backups live in `backups` inside the data folder, which is the same disk as the cellar.
