@@ -208,6 +208,12 @@ input::placeholder, textarea::placeholder { color: #7d7288; }
 .sheet { padding: 16px; background: var(--surface-2); border: 1px solid var(--claret); border-radius: var(--radius); display: grid; gap: 12px; }
 .sheet h2 { font: 600 1.15rem var(--serif); }
 .sheet label { display: grid; gap: 4px; color: var(--muted); font-size: 0.9rem; }
+/* A sheet that has to be answered before carrying on: it rises from the bottom, over the page. */
+.sheet-over { position: fixed; inset: 0; z-index: 30; display: grid; align-items: end; justify-items: center; padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px); background: #0b0710cc; }
+.sheet-over .sheet { width: 100%; max-width: 520px; box-shadow: 0 12px 40px #000a; }
+.sheet-over .actions { align-items: center; }
+.sheet-over .actions .link { min-height: 44px; padding: 0 8px; }
+@media (min-width: 760px) { .sheet-over { align-items: center; } }
 
 /* ---------- Forms ---------- */
 .form { display: grid; gap: 12px; }
