@@ -9,6 +9,7 @@ import { aiEnabled, askSommelier, checkKey, estimateUsd, explain, MODEL, orderAd
 import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
 import { listen, tlsStatus } from "./tls.js";
 import { checkForUpdate } from "./update.js";
+import { cleanBarcode, lookUpBarcode } from "./barcode.js";
 import { storageUse } from "./storage.js";
 import { enqueue, resumeScans } from "./scanqueue.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
@@ -269,6 +270,15 @@ app.get("/photos/:file", (c) => {
     "Content-Type": "image/jpeg",
     "Cache-Control": "private, max-age=31536000, immutable",
   });
+});
+
+// ---------- Barcodes ----------
+
+/** Look a barcode up in Open Food Facts. It is free and uses no Claude API credit. */
+app.get("/api/barcode/:code", async (c) => {
+  const code = cleanBarcode(c.req.param("code"));
+  if (!code) return c.json({ error: "A barcode has 8 to 14 digits. Check the number printed under the bars." }, 400);
+  return c.json(await lookUpBarcode(code));
 });
 
 // ---------- Locations ----------

@@ -15,6 +15,10 @@ It runs as one small container with a SQLite file, and installs to your phone's 
   printed, looks up what the labels leave out, and colours each field by where it came from so
   you know what to check before saving. Labels are read in the background, so you can scan a
   whole case one bottle after another and check them when they are ready.
+- **Scan a barcode** instead, which is quicker for beer and supermarket wine. Photograph the
+  barcode (or type its number) and Pourfolio looks it up in [Open Food Facts](https://world.openfoodfacts.org),
+  a free public database. Only the barcode number is sent, it works without an Anthropic API
+  key and uses no API credit. If the product is not there, scan the label or enter it by hand.
 - **Special bottles** can be marked as such, with the reason. They carry a banner, the app asks
   before one is opened, and the sommelier keeps them for occasions that deserve them.
 - **Rate it later.** A bottle opened without a rating waits at the top of the cellar for two
@@ -181,6 +185,7 @@ Things to know:
 | `POURFOLIO_ACME_DIRECTORY` | Certificate authority to ask: default Let's Encrypt, `staging` for its test service, or any ACME directory URL |
 | `POURFOLIO_TRUST_PROXY` | Set to `true` behind a reverse proxy, so wrong-password lockouts count the visitor's address |
 | `POURFOLIO_MODEL` | Claude model to use, default `claude-sonnet-5-5`. `claude-opus-5-5` is more capable and costs about twice as much per call; Settings shows what the last 30 days used |
+| `POURFOLIO_BARCODE_API` | Where barcodes are looked up, default `https://world.openfoodfacts.org`. Change it only to use a mirror of Open Food Facts |
 | `POURFOLIO_DATA` | Data folder, default `./data` (`/data` in Docker) |
 | `PORT` | Default `8080` (HTTPS when a TLS setting is on) |
 | `POURFOLIO_BACKUP_DIR` | Where automatic backups are kept, default `backups` inside the data folder |
