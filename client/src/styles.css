@@ -374,3 +374,23 @@ button.slot.on { border-color: var(--gold); background: color-mix(in srgb, var(-
 .backups li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 16px; padding: 9px 0; border-top: 1px solid var(--line); }
 .backups .actions { gap: 16px; align-items: center; }
 .section .actions { align-items: center; }
+
+/* Scanned fields: where each value came from */
+:root { --from-label: #5fbf8f; --from-lookup: #e0a93f; }
+label.from-label input { border-left: 4px solid var(--from-label); }
+label.from-lookup input { border-left: 4px solid var(--from-lookup); background: color-mix(in srgb, var(--from-lookup) 8%, transparent); }
+label > span { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.src { font-style: normal; font-size: .72rem; letter-spacing: .02em; }
+.from-label .src { color: var(--from-label); }
+.from-lookup .src { color: var(--from-lookup); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; font-size: .85rem; color: var(--muted); }
+.legend .key::before { content: ""; display: inline-block; width: 4px; height: 1em; margin-right: 8px; vertical-align: -2px; border-radius: 2px; }
+.legend .key.from-label::before { background: var(--from-label); }
+.legend .key.from-lookup::before { background: var(--from-lookup); }
+.shots { list-style: none; padding: 0; margin: 0; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.shots li { display: grid; gap: 4px; justify-items: center; }
+.shots img { width: 96px; height: 128px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+.scan-previews { display: flex; gap: 10px; overflow-x: auto; }
+.scan-previews .scan-preview { flex: 0 0 auto; }
+.more-photos { display: flex; gap: 8px; overflow-x: auto; margin: 8px 0; }
+.more-photos img { width: 72px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }

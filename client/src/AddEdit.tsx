@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { Bottle, BottleInput, Category, Location, ScanResult } from "../../shared/types";
+import type { Bottle, BottleInput, Category, FieldSource, Location, ScanField, ScanResult } from "../../shared/types";
 import { api, ApiError, photoToJpeg } from "./api";
 import type { Shared } from "./App";
 import { isSlotted, isSparkling } from "../../shared/placement";
@@ -9,6 +9,7 @@ type Draft = BottleInput & { varietalsText?: string };
 
 function BottleForm({
   initial,
+  sources = {},
   locations,
   defaultCurrency,
   submitLabel,
@@ -16,6 +17,8 @@ function BottleForm({
   onCancel,
 }: {
   initial: Draft;
+  /** After a scan: which fields were read from a label and which were looked up. */
+  sources?: ScanResult["sources"];
   locations: Location[];
   defaultCurrency: string;
   submitLabel: string;
@@ -35,13 +38,26 @@ function BottleForm({
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
-  const text = (k: keyof Draft, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label>
-      {label}
-      <input value={(d[k] as string | number | null | undefined) ?? ""} onChange={(e) => set(k, e.target.value as never)} {...props} />
-    </label>
-  );
+  // A field keeps its colour until the person changes it: after that it is theirs.
+  const [marks, setMarks] = useState<ScanResult["sources"]>(sources);
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
+    setD((x) => ({ ...x, [k]: v }));
+    const field = (k === "varietalsText" ? "varietals" : k) as ScanField;
+    if (marks[field]) setMarks(({ [field]: _gone, ...rest }) => rest);
+  };
+  const text = (k: keyof Draft, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => {
+    const from: FieldSource | undefined = marks[(k === "varietalsText" ? "varietals" : k) as ScanField];
+    return (
+      <label className={from ? `from-${from}` : undefined}>
+        <span>
+          {label}
+          {from && <em className="src">{from === "label" ? "read from label" : "looked up"}</em>}
+        </span>
+        <input value={(d[k] as string | number | null | undefined) ?? ""} onChange={(e) => set(k, e.target.value as never)} {...props} />
+      </label>
+    );
+  };
+  const scanned = Object.keys(sources).length > 0;
   const loc = locations.find((l) => l.id === Number(d.location_id));
   const grapes = d.category === "beer" ? "Hops / malts" : d.category === "cider" ? "Apples" : "Grapes";
 
@@ -63,6 +79,12 @@ function BottleForm({
         }
       }}
     >
+      {scanned && (
+        <p className="legend">
+          <span className="key from-label">Read from the label</span>
+          <span className="key from-lookup">Looked up or worked out: worth a check</span>
+        </p>
+      )}
       <div className="segmented" role="radiogroup" aria-label="Category">
         {(["wine", "beer", "cider", "other"] as Category[]).map((c) => (
           <button key={c} type="button" role="radio" aria-checked={d.category === c} className={d.category === c ? "on" : ""} onClick={() => set("category", c)}>
@@ -146,9 +168,11 @@ function BottleForm({
   );
 }
 
+const MAX_PHOTOS = 4;
+
 export function Add({ state, locations, refresh }: Shared) {
-  const [step, setStep] = useState<"start" | "reading" | "form">("start");
-  const [preview, setPreview] = useState("");
+  const [step, setStep] = useState<"start" | "photos" | "reading" | "form">("start");
+  const [photos, setPhotos] = useState<string[]>([]);
   const [scan, setScan] = useState<Partial<ScanResult>>({});
   const [error, setError] = useState("");
   const camera = useRef<HTMLInputElement>(null);
@@ -157,24 +181,39 @@ export function Add({ state, locations, refresh }: Shared) {
   const onPhoto = async (file?: File) => {
     if (!file) return;
     setError("");
-    let image: string;
     try {
-      image = await photoToJpeg(file);
+      const image = await photoToJpeg(file);
+      setPhotos((all) => [...all, image].slice(0, MAX_PHOTOS));
+      setStep("photos");
     } catch {
       setError("That file couldn't be opened as a photo.");
-      return;
     }
-    setPreview(image);
+  };
+
+  const read = async () => {
+    setError("");
     setStep("reading");
     try {
-      setScan(state.aiEnabled ? await api.scan(image) : await api.uploadPhoto(image));
+      if (state.aiEnabled) setScan(await api.scan(photos));
+      else {
+        const saved = await Promise.all(photos.map((p) => api.uploadPhoto(p)));
+        setScan({ photo: saved[0].photo, more_photos: saved.slice(1).map((x) => x.photo) });
+      }
     } catch (e) {
-      // The server keeps the photo even when reading it fails.
-      setScan({ photo: e instanceof ApiError ? (e.data.photo as string | undefined) : undefined });
+      // The server keeps the photos even when reading them fails.
+      const kept = e instanceof ApiError ? e.data : {};
+      setScan({ photo: kept.photo as string | undefined, more_photos: (kept.more_photos as string[] | undefined) ?? [] });
       setError(`${(e as Error).message} You can fill in the details by hand.`);
     }
     setStep("form");
   };
+
+  const pickers = (
+    <>
+      <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+      <input ref={library} type="file" accept="image/*" hidden onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+    </>
+  );
 
   if (step === "start") {
     return (
@@ -186,12 +225,42 @@ export function Add({ state, locations, refresh }: Shared) {
           </button>
           <button className="btn big" onClick={() => library.current?.click()}>Choose a photo</button>
           <button className="btn big" onClick={() => setStep("form")}>Enter by hand</button>
-          <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => onPhoto(e.target.files?.[0])} />
-          <input ref={library} type="file" accept="image/*" hidden onChange={(e) => onPhoto(e.target.files?.[0])} />
+          {pickers}
           <p className="muted">
             {state.aiEnabled
-              ? "Get the front label square and in focus. Pourfolio reads the name, producer, vintage and region, then looks up the rest."
-              : "Label reading is off because the server has no Anthropic API key. Photos are still saved with the bottle."}
+              ? "Start with the front label, square and in focus. You can add the back label too; Pourfolio reads them together and looks up what they don't say."
+              : "Label reading is off because no Anthropic API key has been added in Settings. Photos are still saved with the bottle."}
+          </p>
+          <ErrorNote>{error}</ErrorNote>
+        </div>
+      </>
+    );
+  }
+
+  if (step === "photos") {
+    const full = photos.length >= MAX_PHOTOS;
+    return (
+      <>
+        <header className="masthead"><h1>{photos.length === 1 ? "Add the back label?" : `${photos.length} photos`}</h1></header>
+        <div className="add-start">
+          <ul className="shots">
+            {photos.map((p, i) => (
+              <li key={i}>
+                <img src={p} alt={`Photo ${i + 1}`} />
+                <button className="link" onClick={() => { const rest = photos.filter((_, j) => j !== i); setPhotos(rest); if (!rest.length) setStep("start"); }}>Remove</button>
+              </li>
+            ))}
+          </ul>
+          <button className="btn primary big" onClick={read}>
+            {state.aiEnabled ? (photos.length === 1 ? "Read this label" : "Read these labels") : "Continue"}
+          </button>
+          {!full && <button className="btn big" onClick={() => camera.current?.click()}>Photograph another side</button>}
+          {!full && <button className="btn big" onClick={() => library.current?.click()}>Choose another photo</button>}
+          {pickers}
+          <p className="muted">
+            {full
+              ? `That's the most photos one bottle can have here.`
+              : "The back label often has the grapes, alcohol and size. The first photo is the one shown in the cellar."}
           </p>
           <ErrorNote>{error}</ErrorNote>
         </div>
@@ -202,8 +271,10 @@ export function Add({ state, locations, refresh }: Shared) {
   if (step === "reading") {
     return (
       <div className="reading">
-        <img src={preview} alt="The photo being read" />
-        <p className="note busy">{state.aiEnabled ? "Reading the label…" : "Saving the photo…"}</p>
+        <img src={photos[0]} alt="The photo being read" />
+        <p className="note busy">
+          {state.aiEnabled ? "Reading the label and looking up what it doesn't say. This can take half a minute…" : "Saving the photo…"}
+        </p>
       </div>
     );
   }
@@ -211,13 +282,16 @@ export function Add({ state, locations, refresh }: Shared) {
   return (
     <>
       <header className="masthead"><h1>{scan.draft ? "Check the details" : "Add a bottle"}</h1></header>
-      {preview && <img className="scan-preview" src={preview} alt="Label photo" />}
+      {photos.length > 0 && (
+        <div className="scan-previews">{photos.map((p, i) => <img key={i} className="scan-preview" src={p} alt={`Label photo ${i + 1}`} />)}</div>
+      )}
       {scan.draft && (scan.confidence !== "high" || scan.unsure) && (
         <p className="note">{scan.unsure || "Some of this was hard to read."} Have a look before saving.</p>
       )}
       <ErrorNote>{error}</ErrorNote>
       <BottleForm
-        initial={{ ...scan.draft, photo: scan.photo ?? "" }}
+        initial={{ ...scan.draft, photo: scan.photo ?? "", more_photos: scan.more_photos ?? [] }}
+        sources={scan.sources}
         locations={locations}
         defaultCurrency={state.settings.currency}
         submitLabel={state.aiEnabled ? "Save and look it up" : "Save"}

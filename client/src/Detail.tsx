@@ -70,6 +70,13 @@ export function Detail({ id, state, bottles, locations, placements, users, me, s
           </div>
         </div>
       </header>
+      {b.more_photos.length > 0 && (
+        <div className="more-photos">
+          {[b.photo, ...b.more_photos].filter(Boolean).map((p) => (
+            <a key={p} href={`/photos/${p}`} target="_blank" rel="noreferrer"><img src={`/photos/${p}`} alt="Label photo" loading="lazy" /></a>
+          ))}
+        </div>
+      )}
 
       <ErrorNote>{error}</ErrorNote>
 
