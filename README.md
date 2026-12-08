@@ -42,6 +42,7 @@ It runs as one small container with a SQLite file, and installs to your phone's 
   order?", which brings back bottles you have had and liked and searches for new ones matched to
   your household's ratings.
 - Works for wine, beer, cider, spirits and anything else in a bottle or can, on a phone or an iPad. Spirits get their own fields (age statement, cask or finish) and skip the ones that only suit wine.
+- Ideas for you on the Ask page: what your ratings say you like, what to open next, and what to buy because of it, checking your favourite shops for stock and offers. Written on request, or every week if you switch that on.
 - Your data stays on your server and can be downloaded as JSON from Settings.
 
 Label scanning, research and the sommelier use the Claude API and need an Anthropic API key.

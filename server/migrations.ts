@@ -159,4 +159,12 @@ UPDATE bottles SET category = 'spirit' WHERE category = 'other' AND (
   OR style LIKE '%spirit%' OR style LIKE '%grappa%' OR style LIKE '%eau de vie%'
 );
 `,
+  // Ideas written from the household's record, one row each time they are written.
+  `
+CREATE TABLE insights (
+  id INTEGER PRIMARY KEY,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  result TEXT NOT NULL
+);
+`,
 ];

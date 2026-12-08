@@ -3,7 +3,7 @@ import { MIGRATIONS } from "./migrations.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fits, isSparkling } from "../shared/placement.js";
-import type { Bottle, BottleInput, Event, Location, Placement, Pour, Research, Settings, User, UserRating, Zone, AiUsage, AiUsageSummary, Scan, WishlistInput, WishlistItem } from "../shared/types.js";
+import type { Bottle, BottleInput, Event, Location, Placement, Pour, Research, Settings, User, UserRating, Zone, Insights, AiUsage, AiUsageSummary, Scan, WishlistInput, WishlistItem } from "../shared/types.js";
 import { CATEGORIES, type Category } from "../shared/types.js";
 
 export const DATA_DIR = path.resolve(process.env.POURFOLIO_DATA ?? "data");
@@ -455,6 +455,23 @@ export const aiUsage = {
   },
 };
 
+export const insights = {
+  latest(): Insights | null {
+    const r = db.prepare("SELECT id, created_at, result FROM insights ORDER BY id DESC LIMIT 1").get() as { id: number; created_at: string; result: string } | undefined;
+    return r ? { ...JSON.parse(r.result), id: r.id, created_at: r.created_at } : null;
+  },
+  /** Names suggested for buying in the last few sets, so the next set can offer something new. */
+  recentlySuggested(sets = 4): string[] {
+    const rows = db.prepare("SELECT result FROM insights ORDER BY id DESC LIMIT ?").all(sets) as { result: string }[];
+    return rows.flatMap((r) => (JSON.parse(r.result) as Insights).to_buy.map((p) => [p.producer, p.name].filter(Boolean).join(" ")));
+  },
+  save(result: Omit<Insights, "id" | "created_at">): Insights {
+    db.prepare("INSERT INTO insights (result) VALUES (?)").run(JSON.stringify(result));
+    db.prepare("DELETE FROM insights WHERE id NOT IN (SELECT id FROM insights ORDER BY id DESC LIMIT 12)").run();
+    return this.latest()!;
+  },
+};
+
 const toScan = (r: Record<string, unknown>): Scan => ({
   ...(r as unknown as Scan),
   more_photos: JSON.parse((r.more_photos as string) || "[]"),
@@ -566,13 +583,14 @@ export const settings = {
   get(): Settings {
     const rows = db.prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[];
     const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-    return { country: map.country ?? "", currency: map.currency ?? "", shops: map.shops ?? "" };
+    return { country: map.country ?? "", currency: map.currency ?? "", shops: map.shops ?? "", weekly_insights: map.weekly_insights === "1" };
   },
   set(input: Partial<Settings>): Settings {
     const put = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
     if (input.country != null) put.run("country", str(input.country));
     if (input.currency != null) put.run("currency", str(input.currency).toUpperCase().slice(0, 3));
     if (input.shops != null) put.run("shops", str(input.shops).slice(0, 300));
+    if (input.weekly_insights != null) put.run("weekly_insights", input.weekly_insights ? "1" : "");
     return this.get();
   },
 };
