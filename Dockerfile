@@ -9,8 +9,12 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim
 WORKDIR /app
+# The commit this image was built from, when it was built (UTC, to the minute), and the
+# GitHub repository to ask whether a newer version exists.
 ARG VERSION=dev
-ENV NODE_ENV=production POURFOLIO_DATA=/data PORT=8080 POURFOLIO_VERSION=$VERSION
+ARG BUILT=""
+ARG REPO=""
+ENV NODE_ENV=production POURFOLIO_DATA=/data PORT=8080 POURFOLIO_VERSION=$VERSION POURFOLIO_BUILT=$BUILT POURFOLIO_REPO=$REPO
 # Lets a Watchtower container that only updates labelled containers pick this one up.
 LABEL com.centurylinklabs.watchtower.enable="true"
 COPY --from=build /app/package.json ./

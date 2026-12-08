@@ -8,6 +8,7 @@ import { apiKey } from "./apikey.js";
 import { aiEnabled, askSommelier, checkKey, estimateUsd, explain, MODEL, orderAdvice, researchBottle } from "./ai.js";
 import { isSignedIn, requireSignIn, securityHeaders, signIn, signInRequired, signOut } from "./auth.js";
 import { listen, tlsStatus } from "./tls.js";
+import { checkForUpdate } from "./update.js";
 import { enqueue, resumeScans } from "./scanqueue.js";
 import { backupPath, backupStatus, createBackup, restoreBackup, saveBackup, startBackupSchedule } from "./backup.js";
 import { aiUsage, bottles, events, scans, locations, PHOTO_DIR, placements, ratings, settings, users } from "./db.js";
@@ -56,7 +57,7 @@ function startResearch(id: number) {
 
 // ---------- App state & settings ----------
 
-app.get("/api/state", (c) => c.json<AppState>({ settings: settings.get(), aiEnabled: aiEnabled(), aiKey: apiKey.info(), model: MODEL, version: process.env.POURFOLIO_VERSION || "dev", signInRequired, tls: tlsStatus() }));
+app.get("/api/state", (c) => c.json<AppState>({ settings: settings.get(), aiEnabled: aiEnabled(), aiKey: apiKey.info(), model: MODEL, version: process.env.POURFOLIO_VERSION || "dev", built: process.env.POURFOLIO_BUILT || "", signInRequired, tls: tlsStatus() }));
 /** Save an Anthropic API key entered in Settings, after checking the API accepts it. */
 app.put("/api/ai-key", async (c) => {
   const key = String((await bodyOf(c)).key ?? "").trim();
@@ -70,6 +71,8 @@ app.delete("/api/ai-key", (c) => {
   apiKey.clear();
   return c.json(apiKey.info());
 });
+/** Is this the newest version? Asked of GitHub at most every ten minutes, or at once with ?fresh=1. */
+app.get("/api/update-check", async (c) => c.json(await checkForUpdate(c.req.query("fresh") === "1")));
 /** What the Claude API calls of the last 30 days used, per kind of call, with an estimated cost. */
 app.get("/api/ai-usage", (c) => c.json(aiUsage.summary(30).map((u) => ({ ...u, est_usd: estimateUsd(u) }))));
 app.put("/api/settings", async (c) => c.json(settings.set(await bodyOf(c))));

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type BackupStatus, type RestoreResult } from "./api";
 import type { Shared } from "./App";
-import type { AiUsageSummary } from "../../shared/types";
+import type { AiUsageSummary, UpdateCheck } from "../../shared/types";
 import { Avatar, ErrorNote, Section } from "./ui";
 
 export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shared) {
@@ -82,8 +82,13 @@ export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shar
 
       <Section title="Version">
         <p>
-          Running build <code>{state.version.slice(0, 7)}</code>. If an updater such as Watchtower is set up (see the README), new versions
-          install themselves a few minutes after they are released, and the cellar is backed up first whenever an update changes the database.
+          Running build <code>{state.version.slice(0, 7)}</code>
+          {state.built ? `, built ${when(state.built)}` : ""}.
+        </p>
+        <UpdateStatus running={state.version} />
+        <p className="muted small">
+          If an updater such as Watchtower is set up (see the README), new versions install themselves a few minutes after they are
+          released, and the cellar is backed up first whenever an update changes the database.
         </p>
         {state.tls.mode !== "off" && (
           <p>
@@ -100,6 +105,32 @@ export function SettingsView({ state, bottles, users, me, setMe, refresh }: Shar
 
       <Backups bottles={bottles.length} refresh={refresh} />
     </>
+  );
+}
+
+/** Whether this is the newest version: checked when Settings opens, and again on request. */
+function UpdateStatus({ running }: { running: string }) {
+  const [check, setCheck] = useState<UpdateCheck | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ask = (fresh: boolean) => {
+    setBusy(true);
+    api.updateCheck(fresh).then(setCheck, () => setCheck(null)).finally(() => setBusy(false));
+  };
+  useEffect(() => ask(false), [running]);
+  return (
+    <p className={check?.status === "behind" ? "note" : undefined}>
+      {!check && (busy ? "Checking for a newer version…" : "")}
+      {check?.status === "latest" && "This is the latest version."}
+      {check?.status === "behind" && check.latest && (
+        <>
+          A newer version is out: <code>{check.latest.version.slice(0, 7)}</code>, released {when(check.latest.released_at)} ({check.latest.title}).
+          Its image is ready a few minutes after that.
+        </>
+      )}
+      {check?.status === "unknown" && check.reason}{" "}
+      {check && <span className="muted small">Checked {when(check.checked_at)}. </span>}
+      <button className="link" disabled={busy} onClick={() => ask(true)}>{busy ? "Checking…" : "Check now"}</button>
+    </p>
   );
 }
 
